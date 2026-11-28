@@ -1,9 +1,10 @@
 # Plano de adaptação do harness — pendulo-invertido
 
-- Status: **RASCUNHO** (aguarda aprovação do dono)
+- Status: **CONCLUÍDO** (2026-11-28) — aprovado pelo dono com autonomia delegada ("work autonomously, behave like a Software Architect"); ajustes do arquiteto: defaults do plano mantidos (sim/+web/+contracts/, Python/uv+TS/Vite, tracker none, trunk).
 - Data: 2026-11-28
 - Fontes: `quality/onboarding/RESUMO-RECON.md` + entrevista (Bloco 1 confirmado pelo dono em 2026-11-28: "add this to my repo, just keep all secrets or important values out of it"; Bloco 2 resolvido com defaults do harness, marcados `a definir` onde couber) + documentos mínimos rascunhados nas etapas.
 - Regra transversal do dono: **nenhum segredo, credencial ou valor sensível em arquivo ou commit** (`.env*` já bloqueado pelo `.gitignore`; pack `pii-br` ativo; comandos canônicos registram apenas NOMES de variáveis, nunca valores).
+- Execução: E1–E13 concluídas em `feat/onboarding-harness`, 1 commit por etapa, `--tier rapido` verde entre todas.
 
 ## 1. Retrato atual
 
@@ -139,6 +140,7 @@ Cada etapa: editar → gate da linha → commit (`feat/onboarding: E<n> …`) na
 | Pendência | Quem resolve | Impacto |
 |---|---|---|
 | Gate de fronteiras não mede imports Python (upstream) | upstream/núcleo (patch futuro, com aprovação) | regras Python ficam como skill/regra de domínio; aviso aberto |
+| `sync-clinerules` não espelha regras de domínio do hospedeiro (MIRRORS é lista fixa do núcleo; R2 cobre só overlay 85) — descoberto em E5 | upstream/núcleo (patch futuro, com aprovação) | `.claude/rules/arquitetura-sim.md` não chega ao Cline como arquivo; mitigado pelo overlay `85-projeto.md` + índice `80` (skills marcadas *(overlay)*) |
 | `osv-scanner` ausente no hospedeiro | dono (opcional) | gate de supply chain fica "não medido" (falha aberta, aviso) |
 | Scaffolding de produto (`sim/pyproject.toml`, `web/package.json`, deps `numpy`/`torch`) | primeiro ciclo de entrega (fora deste plano) | runners ficam inertes até lá |
 | Backlog local (`quality/delivery/`) | primeiro ciclo de entrega | tracker `none` não exige credenciais |
