@@ -1,6 +1,5 @@
 /** Desenho do painel DUPLO (2 hastes em série): trilho, carrinho, hastes e gráfico de avanço. */
 
-import type { PainelEstado } from '../tipos';
 
 export interface Amostra {
   t: number;
@@ -9,24 +8,76 @@ export interface Amostra {
   x: number;
 }
 
-export const ESCALA_V = 90; // px por metro — cabe 2 hastes de 0,8 m na caixa 320×230
+export const ESCALA_V = 90; // escala MÁXIMA (px por metro) — o auto-zoom só reduz
 const COR_CARRINHO = '#6aa9e8';
+const COMPRIMENTO_HASTE = 0.8; // metros
 
 interface Geometria {
   largura: number;
   altura: number;
   chao: number;
+  escala: number;
   px: number;
   pivoY: number;
 }
 
-function geometria(largura: number, altura: number, deslocamento: number): Geometria {
+function geometria(largura: number, altura: number, deslocamento: number, escala: number): Geometria {
   const chao = altura - 22;
-  const pivoY = chao - 0.14 * ESCALA_V;
-  const bruto = largura / 2 + deslocamento * ESCALA_V;
+  const pivoY = chao - 0.14 * escala;
+  const bruto = largura / 2 + deslocamento * escala;
   // Clamp APENAS visual (o HUD mostra o x real): o carrinho nunca sai da caixa.
   const px = Math.min(largura - 18, Math.max(18, bruto));
-  return { largura, altura, chao, px, pivoY };
+  return { largura, altura, chao, escala, px, pivoY };
+}
+
+/** Escala que cabe na caixa para ESTA configuração (qualquer ângulo, inclusive queda). */
+function escalaParaCaber(largura: number, altura: number, th1: number, th2: number): number {
+  const alturaMax = Math.max(0, Math.cos(th1)) * COMPRIMENTO_HASTE + Math.max(0, Math.cos(th2)) * COMPRIMENTO_HASTE + 0.3;
+  const profundidadeMax =
+    Math.max(0, -Math.cos(th1)) * COMPRIMENTO_HASTE + Math.max(0, -Math.cos(th2)) * COMPRIMENTO_HASTE + 0.2;
+  const larguraMax =
+    Math.abs(Math.sin(th1)) * COMPRIMENTO_HASTE + Math.abs(Math.sin(th2)) * COMPRIMENTO_HASTE + 0.22;
+  const pivoY = altura - 22 - 0.14 * ESCALA_V;
+  const caberAltura = (pivoY - 14) / Math.max(0.1, alturaMax);
+  const caberProfundidade = (altura - 6 - pivoY) / Math.max(0.1, profundidadeMax);
+  const caberLargura = (largura / 2 - 16) / Math.max(0.1, larguraMax);
+  return Math.max(16, Math.min(ESCALA_V, caberAltura, caberProfundidade, caberLargura));
+}
+
+export interface EstadoDesenho {
+  x: number;
+  th1: number;
+  th2: number;
+}
+
+function misturar(a: number, b: number, fator: number): number {
+  return a + (b - a) * fator;
+}
+
+function amostraEm(amostras: Amostra[], i: number): EstadoDesenho {
+  const a = amostras[i];
+  return { x: a.x, th1: a.th1, th2: a.th2 };
+}
+
+/** Amostra interpolada no instante tAlvo (render a 60 fps entre polls de ~120 ms). */
+export function estadoInterpolado(amostras: Amostra[], tAlvo: number): EstadoDesenho | null {
+  const total = amostras.length;
+  if (total === 0) return null;
+  if (total === 1 || tAlvo >= amostras[total - 1].t) return amostraEm(amostras, total - 1);
+  if (tAlvo <= amostras[0].t) return amostraEm(amostras, 0);
+  for (let i = total - 1; i > 0; i--) {
+    const anterior = amostras[i - 1];
+    const seguinte = amostras[i];
+    if (anterior.t <= tAlvo && tAlvo <= seguinte.t) {
+      const fator = (tAlvo - anterior.t) / Math.max(1e-9, seguinte.t - anterior.t);
+      return {
+        x: misturar(anterior.x, seguinte.x, fator),
+        th1: misturar(anterior.th1, seguinte.th1, fator),
+        th2: misturar(anterior.th2, seguinte.th2, fator),
+      };
+    }
+  }
+  return amostraEm(amostras, total - 1);
 }
 
 function desenharTrilho(ctx: CanvasRenderingContext2D, geo: Geometria): void {
@@ -41,19 +92,19 @@ function desenharTrilho(ctx: CanvasRenderingContext2D, geo: Geometria): void {
   ctx.setLineDash([3, 3]);
   ctx.beginPath();
   ctx.moveTo(geo.px, geo.pivoY);
-  ctx.lineTo(geo.px, geo.pivoY - 1.6 * ESCALA_V - 10);
+  ctx.lineTo(geo.px, geo.pivoY - 1.6 * geo.escala - 10);
   ctx.stroke();
   ctx.setLineDash([]);
 }
 
 function desenharCarrinho(ctx: CanvasRenderingContext2D, geo: Geometria): void {
   ctx.fillStyle = COR_CARRINHO;
-  ctx.fillRect(geo.px - 0.18 * ESCALA_V, geo.pivoY, 0.36 * ESCALA_V, 0.14 * ESCALA_V);
+  ctx.fillRect(geo.px - 0.18 * geo.escala, geo.pivoY, 0.36 * geo.escala, 0.14 * geo.escala);
 }
 
 function desenharCorpo(ctx: CanvasRenderingContext2D, geo: Geometria, th1: number, th2: number, cor: string): void {
   desenharCarrinho(ctx, geo);
-  const escala = 0.8 * ESCALA_V;
+  const escala = 0.8 * geo.escala;
   const j1x = geo.px + Math.sin(th1) * escala;
   const j1y = geo.pivoY - Math.cos(th1) * escala;
   const p2x = j1x + Math.sin(th2) * escala;
@@ -83,14 +134,16 @@ export function desenharPainelDuplo(
   ctx: CanvasRenderingContext2D,
   largura: number,
   altura: number,
-  painel: PainelEstado | undefined,
+  estado: EstadoDesenho | undefined,
   cor: string,
+  escalaRef: { current: number },
 ): void {
-  const deslocamento = painel ? painel.x : 0;
-  const geo = geometria(largura, altura, deslocamento);
+  const th1 = estado ? estado.th1 : 0;
+  const th2 = estado ? estado.th2 : 0;
+  const alvo = escalaParaCaber(largura, altura, th1, th2);
+  escalaRef.current += (alvo - escalaRef.current) * 0.12;
+  const geo = geometria(largura, altura, estado ? estado.x : 0, escalaRef.current);
   desenharTrilho(ctx, geo);
-  const th1 = painel ? painel.th1 : 0;
-  const th2 = painel ? painel.th2 : 0;
   desenharCorpo(ctx, geo, th1, th2, cor);
 }
 
