@@ -1,7 +1,7 @@
 /** Tipos e validação do contrato `contracts/trajetoria.schema.json` (versão 1).
  * O web NUNCA implementa física: só consome e valida este contrato. */
 
-export const POLITICAS_VALIDAS = ['SEM_CONTROLE', 'PID', 'LQR', 'MPC', 'REDE_NEURAL'];
+export const POLITICAS_VALIDAS = ['SEM_CONTROLE', 'PID', 'PID_EVOLUTIVO', 'LQR', 'MPC', 'REDE_NEURAL'];
 
 export interface Passo {
   t: number;
