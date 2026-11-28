@@ -35,6 +35,11 @@ describe('validarTrajetoria', () => {
     expect(() => validarTrajetoria(ruim)).toThrow(/meta/);
   });
 
+  it('aceita política evolutiva (valor aditivo do enum na v1)', () => {
+    const t = validarTrajetoria({ ...BOA, meta: { ...BOA.meta, politica: 'PID_EVOLUTIVO' } });
+    expect(t.meta.politica).toBe('PID_EVOLUTIVO');
+  });
+
   it('rejeita passos com campo ausente ou não numérico', () => {
     const ruim = { ...BOA, passos: [{ t: 0, x: 0, theta: 0.2 }] };
     expect(() => validarTrajetoria(ruim)).toThrow(/passos/);

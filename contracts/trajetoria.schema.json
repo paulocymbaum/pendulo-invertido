@@ -14,7 +14,7 @@
       "required": ["politica", "seed", "dt", "integrador"],
       "additionalProperties": false,
       "properties": {
-        "politica": { "enum": ["SEM_CONTROLE", "PID", "LQR", "MPC", "REDE_NEURAL"] },
+        "politica": { "enum": ["SEM_CONTROLE", "PID", "PID_EVOLUTIVO", "LQR", "MPC", "REDE_NEURAL"] },
         "seed": { "type": "integer", "minimum": 0 },
         "dt": { "type": "number", "exclusiveMinimum": 0 },
         "integrador": { "enum": ["euler", "rk4"] },
