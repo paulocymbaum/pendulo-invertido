@@ -202,8 +202,11 @@ function pararInstancias(out) {
   for (const arquivo of pids) {
     const pid = Number(fs.readFileSync(path.join(RUN, arquivo), 'utf8').trim());
     try {
-      process.kill(pid, 'SIGTERM');
-      out.push(['ok', `${arquivo.replace('.pid', '')}: pid ${pid} parado`]);
+      // A instância nasce com detached (líder de grupo): matar o GRUPO -pid derruba
+      // a árvore inteira (pnpm -> sh -> vite). Matar só o pid orfanava o vite antigo,
+      // que continuava segurando a porta sem o proxy /api (bug da página ao-vivo).
+      process.kill(-pid, 'SIGTERM');
+      out.push(['ok', `${arquivo.replace('.pid', '')}: pid ${pid} parado (grupo)`]);
     } catch (erro) {
       out.push(['aviso', `${arquivo.replace('.pid', '')}: pid ${pid} já não existe (${erro.code || erro.message})`]);
     }
