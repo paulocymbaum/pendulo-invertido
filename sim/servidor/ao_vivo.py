@@ -263,11 +263,22 @@ def main():
             time.sleep(max(0.0, DT - gasto))
 
     def laco_comparativo():
+        """Relógio de parede COM recuperação: se o passo custar mais que DT_DUPLO
+        (3 episódios × RK4 × FD), dá passos extras limitados para o t acompanhar
+        o tempo real. Mesmo dt e mesmo RK4 — a física não muda."""
+        proximo = time.monotonic()
         while True:
-            inicio = time.monotonic()
             comparativo.passo()
-            gasto = time.monotonic() - inicio
-            time.sleep(max(0.0, DT_DUPLO - gasto))
+            proximo += DT_DUPLO
+            atraso = time.monotonic() - proximo
+            extras = min(int(atraso / DT_DUPLO) + 1, 5) if atraso > 0.0 else 0
+            for _ in range(extras):
+                comparativo.passo()
+            proximo += extras * DT_DUPLO
+            agora = time.monotonic()
+            if proximo <= agora:
+                proximo = agora + DT_DUPLO
+            time.sleep(max(0.002, proximo - agora))
 
     threading.Thread(target=laco_tempo_real, daemon=True).start()
     threading.Thread(target=laco_comparativo, daemon=True).start()

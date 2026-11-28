@@ -9,7 +9,7 @@ export interface Amostra {
   x: number;
 }
 
-export const ESCALA_V = 120; // px por metro (visual)
+export const ESCALA_V = 90; // px por metro — cabe 2 hastes de 0,8 m na caixa 320×230
 const COR_CARRINHO = '#6aa9e8';
 
 interface Geometria {
@@ -21,13 +21,12 @@ interface Geometria {
 }
 
 function geometria(largura: number, altura: number, deslocamento: number): Geometria {
-  return {
-    largura,
-    altura,
-    chao: altura * 0.78,
-    px: largura / 2 + deslocamento * ESCALA_V,
-    pivoY: altura * 0.66,
-  };
+  const chao = altura - 22;
+  const pivoY = chao - 0.14 * ESCALA_V;
+  const bruto = largura / 2 + deslocamento * ESCALA_V;
+  // Clamp APENAS visual (o HUD mostra o x real): o carrinho nunca sai da caixa.
+  const px = Math.min(largura - 18, Math.max(18, bruto));
+  return { largura, altura, chao, px, pivoY };
 }
 
 function desenharTrilho(ctx: CanvasRenderingContext2D, geo: Geometria): void {
@@ -42,7 +41,7 @@ function desenharTrilho(ctx: CanvasRenderingContext2D, geo: Geometria): void {
   ctx.setLineDash([3, 3]);
   ctx.beginPath();
   ctx.moveTo(geo.px, geo.pivoY);
-  ctx.lineTo(geo.px, geo.pivoY - 1.6 * ESCALA_V - 12);
+  ctx.lineTo(geo.px, geo.pivoY - 1.6 * ESCALA_V - 10);
   ctx.stroke();
   ctx.setLineDash([]);
 }
