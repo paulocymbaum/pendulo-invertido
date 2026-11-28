@@ -140,6 +140,7 @@ Cada etapa: editar → gate da linha → commit (`feat/onboarding: E<n> …`) na
 | Pendência | Quem resolve | Impacto |
 |---|---|---|
 | Gate de fronteiras não mede imports Python (upstream) | upstream/núcleo (patch futuro, com aprovação) | regras Python ficam como skill/regra de domínio; aviso aberto |
+| `risk.mjs` crasha se `riskMatrix.modifiers` ausente no perfil (violates fail-open; descoberto no 1º ciclo com diff real) — mitigado no hospedeiro com `modifiers` no perfil | upstream/núcleo (patch futuro, com aprovação) | `--risk`/tier com diff real crashava; agora com modifiers ok |
 | `sync-clinerules` não espelha regras de domínio do hospedeiro (MIRRORS é lista fixa do núcleo; R2 cobre só overlay 85) — descoberto em E5 | upstream/núcleo (patch futuro, com aprovação) | `.claude/rules/arquitetura-sim.md` não chega ao Cline como arquivo; mitigado pelo overlay `85-projeto.md` + índice `80` (skills marcadas *(overlay)*) |
 | `osv-scanner` ausente no hospedeiro | dono (opcional) | gate de supply chain fica "não medido" (falha aberta, aviso) |
 | Scaffolding de produto (`sim/pyproject.toml`, `web/package.json`, deps `numpy`/`torch`) | primeiro ciclo de entrega (fora deste plano) | runners ficam inertes até lá |

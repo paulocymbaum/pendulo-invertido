@@ -63,6 +63,7 @@
   ],
   "riskMatrix": {
     "levels": ["baixo", "medio", "alto", "critico"],
+    "modifiers": { "maxSourceLines": 400, "maxLayers": 3 },
     "ignoreGlobs": [
       "quality/**",
       ".claude/**",
