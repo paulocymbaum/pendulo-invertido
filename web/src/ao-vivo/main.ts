@@ -2,6 +2,8 @@
  *  Zero física em TS (regra webSemFisica): o navegador puxa estados da API
  *  (sim/servidor, proxy /api pelo Vite) e envia COMANDOS de perturbação. */
 
+import { obter } from '../util';
+
 interface EstadoEixo {
   x: number;
   theta: number;
@@ -23,12 +25,6 @@ let apiOffline = false;
 let arrastando = false;
 let arrastoX0 = 0;
 let arrastoDx = 0;
-
-function obter(id: string): HTMLElement {
-  const el = document.getElementById(id);
-  if (!el) throw new Error(`elemento ausente: #${id}`);
-  return el;
-}
 
 /** Projeção isométrica simples: (wx, wy, wz) -> pixels do canvas. */
 function projetar(ctx: CanvasRenderingContext2D, wx: number, wy: number, wz: number): [number, number] {
@@ -220,3 +216,5 @@ async function iniciar(): Promise<void> {
 }
 
 iniciar();
+
+export {};
