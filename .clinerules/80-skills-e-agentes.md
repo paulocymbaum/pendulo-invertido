@@ -13,6 +13,7 @@ LEIA o arquivo indicado antes de editar o domínio correspondente (AGENTS.md §7
 | brainstorm-ideias | Brainstorm de ideias novas com documentação viva no parking lot. |
 | busca-de-codigo | Busca de código com o grafo do graphify (graphify query, path, explain, affected) em vez de Grep, Glob, grep … |
 | documentar-entrega | Como documentar e encerrar uma tarefa no Exemplo SaaS, com docs de domínio em docs/, plano e entrega em docs/… |
+| dominio-pendulo *(overlay)* | >- |
 | entrega-em-ciclo | Orquestra o ciclo completo de uma entrega: investigação → gates → implementação → avaliação → compactação. |
 | gitflow | Gitflow determinístico do Exemplo SaaS na camada do agente (harness). |
 | implementar-tarefa | Como implementar uma tarefa do backlog de entrega em ciclo. |
