@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Pêndulo invertido DUPLO — ao vivo</title>
+    <title>Pêndulo FORCADO — 2 hastes, 1 junta (V)</title>
     <style>
       :root { color-scheme: dark; }
       body { background: #12141a; color: #d7dae0; font-family: system-ui, sans-serif; margin: 24px; }
@@ -21,8 +21,8 @@
     </style>
   </head>
   <body>
-    <h1>Pêndulo invertido DUPLO (2 hastes, 2 juntas) — LQR ao vivo</h1>
-    <p class="dica">🖱️ <b>arraste na horizontal sobre o canvas</b> para chutar o carrinho (eixo X). Junta 1 atuada, junta 2 passiva — o LQR mantém as DUAS hastes de pé. Física 100% no núcleo Python.</p>
+    <h1>Pêndulo FORCADO (V de 2 hastes, 1 junta) — LQR ao vivo</h1>
+    <p class="dica">🖱️ <b>arraste na horizontal sobre o canvas</b> para chutar o carrinho (eixo X). As DUAS hastes são rígidas entre si (V de 60°) e giram na ÚNICA junta do carrinho — o LQR mantém o V de pé. Física 100% no núcleo Python.</p>
     <div id="controles">
       <button id="btn-reiniciar">↺ reiniciar</button>
       <span id="status">conectando na API…</span>
