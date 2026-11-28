@@ -175,7 +175,6 @@ function configurarMouse(canvas: HTMLCanvasElement): void {
 
 async function iniciar(): Promise<void> {
   const status = obter('status');
-  const hud = obter('hud');
   const paineis: Array<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; hud: HTMLElement }> = [];
   montarPaineis(paineis);
   configurarMouse(paineis[0].canvas);
@@ -208,9 +207,6 @@ async function iniciar(): Promise<void> {
       }
     }
     desenharSeta(paineis[0].ctx, arrastoDx);
-    if (estadoAtual) {
-      hud.textContent = `relógio compartilhado: t = ${estadoAtual.t.toFixed(1)} s · o mesmo impulso foi aplicado aos três`;
-    }
     requestAnimationFrame(quadro);
   };
   requestAnimationFrame(quadro);
