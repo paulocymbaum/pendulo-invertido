@@ -18,8 +18,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
 
+from controle.lqr_duplo import LqrDuploPolicy
 from controle.politicas import PidPolicy
 from fisica.dinamica import DT, limitar_forca, passo_rk4
+from fisica.duplo import DT as DT_DUPLO
+from fisica.duplo import limitar_forca as limitar_forca_duplo
+from fisica.duplo import passo_rk4 as passo_rk4_duplo
 from treino.evolucao import MELHOR_EVOLUIDO
 
 PORTA = 8765
@@ -77,10 +81,56 @@ class SimulacaoAoVivo:
             return {"esquema": "estado_ao_vivo", "versao": 1, "t": round(self.t, 3), "politica": "PID_EVOLUTIVO", "eixos": eixos}
 
 
+class SimulacaoDuplo:
+    """Pêndulo DUPLO (2 hastes, LQR) ao vivo: passo() puro e testável."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.politica = LqrDuploPolicy()
+        self.reiniciar()
+
+    def reiniciar(self):
+        """Volta ao estado inicial perturbado perto da upright."""
+        with self.lock:
+            self.t = 0.0
+            self.estado = np.array([0.0, 0.0, 0.12, -0.04, -0.08, 0.0])
+            self.forca = 0.0
+
+    def perturbar(self, impulso):
+        """Impulso de velocidade no carrinho (Δẋ), saturado em ±PERTURB_MAX."""
+        with self.lock:
+            self.estado[1] += float(np.clip(float(impulso), -PERTURB_MAX, PERTURB_MAX))
+
+    def passo(self):
+        """Um passo de integração RK4 com o LQR."""
+        with self.lock:
+            forca = self.politica.acao(self.estado)
+            self.forca = forca
+            self.estado = passo_rk4_duplo(self.estado, forca, DT_DUPLO)
+            self.t += DT_DUPLO
+
+    def estado_json(self):
+        """Snapshot no formato consumido pela página duplo.html."""
+        with self.lock:
+            return {
+                "esquema": "estado_duplo",
+                "versao": 1,
+                "t": round(self.t, 3),
+                "politica": "LQR_DUPLO",
+                "carrinho": {"x": round(float(self.estado[0]), 4)},
+                "hastes": {
+                    "th1": round(float(self.estado[2]), 4),
+                    "th2": round(float(self.estado[4]), 4),
+                },
+                "forca": round(self.forca, 3),
+            }
+
+
 class HandlerApi(BaseHTTPRequestHandler):
-    """Rotas da API; a simulacao vive no atributo de classe `simulacao`."""
+    """Rotas da API; as simulações vivem nos atributos de classe."""
 
     simulacao: SimulacaoAoVivo
+    duplo: SimulacaoDuplo
 
     def _json(self, codigo, dados):
         corpo = json.dumps(dados).encode("utf-8")
@@ -93,6 +143,8 @@ class HandlerApi(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api/estado":
             self._json(200, self.simulacao.estado_json())
+        elif self.path == "/api/duplo/estado":
+            self._json(200, self.duplo.estado_json())
         else:
             self._json(404, {"erro": "rota desconhecida"})
 
@@ -112,6 +164,15 @@ class HandlerApi(BaseHTTPRequestHandler):
         elif self.path == "/api/reiniciar":
             self.simulacao.reiniciar()
             self._json(200, {"ok": True})
+        elif self.path == "/api/duplo/perturbacao":
+            try:
+                self.duplo.perturbar(corpo.get("impulso"))
+                self._json(200, {"ok": True})
+            except (ValueError, TypeError) as erro:
+                self._json(400, {"erro": str(erro)})
+        elif self.path == "/api/duplo/reiniciar":
+            self.duplo.reiniciar()
+            self._json(200, {"ok": True})
         else:
             self._json(404, {"erro": "rota desconhecida"})
 
@@ -121,7 +182,9 @@ class HandlerApi(BaseHTTPRequestHandler):
 
 def main():
     simulacao = SimulacaoAoVivo()
+    duplo = SimulacaoDuplo()
     HandlerApi.simulacao = simulacao
+    HandlerApi.duplo = duplo
 
     def laco_tempo_real():
         while True:
@@ -130,8 +193,16 @@ def main():
             gasto = time.monotonic() - inicio
             time.sleep(max(0.0, DT - gasto))
 
+    def laco_duplo():
+        while True:
+            inicio = time.monotonic()
+            duplo.passo()
+            gasto = time.monotonic() - inicio
+            time.sleep(max(0.0, DT_DUPLO - gasto))
+
     threading.Thread(target=laco_tempo_real, daemon=True).start()
-    print(f"API ao vivo em http://127.0.0.1:{PORTA} (2 eixos, dt {DT}s, PID por eixo)")
+    threading.Thread(target=laco_duplo, daemon=True).start()
+    print(f"API ao vivo em http://127.0.0.1:{PORTA} (2 eixos + duplo, dt {DT}s)")
     ThreadingHTTPServer(("127.0.0.1", PORTA), HandlerApi).serve_forever()
 
 
