@@ -26,6 +26,11 @@ LIMITES = {
 }
 SEMENTE_CANONICA = {"kp": 60.0, "ki": 3.0, "kd": 14.0, "kx": 0.2, "kdx": 0.4}
 
+# Resultado da corrida canônica (pop 14, 18 ger, seed 42): custo 11.78 -> 0.86.
+# Registrado como constante do estudo (consumidor: servidor ao vivo, 2 eixos).
+# Guard-rail: test_treino garante que evoluir(seed=42) devolve exatamente estes ganhos.
+MELHOR_EVOLUIDO = {"kp": 62.89, "ki": 1.37, "kd": 15.04, "kx": 0.05, "kdx": 0.11}
+
 
 def formatar(ganhos):
     """Linha legível com os 5 ganhos (para log, HUD e descrição do contrato)."""

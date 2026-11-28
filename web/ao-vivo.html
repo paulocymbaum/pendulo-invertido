@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pêndulo invertido de dois eixos — ao vivo</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { background: #12141a; color: #d7dae0; font-family: system-ui, sans-serif; margin: 24px; }
+      h1 { font-size: 1.15rem; font-weight: 600; }
+      .dica { color: #9aa1ad; font-size: 0.9rem; margin: 4px 0 12px; }
+      canvas { width: 100%; max-width: 1000px; border-radius: 10px; background: #14161d;
+               border: 1px solid #2a2e3a; display: block; cursor: ew-resize; }
+      #controles { display: flex; gap: 10px; align-items: center; margin: 12px 0; }
+      button { background: #232838; color: #d7dae0; border: 1px solid #3a4052;
+               border-radius: 6px; padding: 6px 14px; cursor: pointer; font-size: 0.9rem; }
+      button:hover { background: #2c3247; }
+      #status { font-size: 0.9rem; color: #e8b84b; }
+      #hud { font-variant-numeric: tabular-nums; font-size: 0.9rem; color: #9aa1ad; margin-top: 8px; white-space: pre; }
+      a { color: #6aa9e8; }
+    </style>
+  </head>
+  <body>
+    <h1>Pêndulo invertido de dois eixos — ao vivo (PID_EVOLUTIVO por eixo)</h1>
+    <p class="dica">🖱️ <b>arraste na horizontal sobre o canvas</b> para aplicar uma perturbação no <b>eixo X</b> (impulso proporcional ao arrasto). A simulação roda em tempo real no núcleo Python — o navegador só comanda e desenha.</p>
+    <div id="controles">
+      <button id="btn-reiniciar">↺ reiniciar</button>
+      <span id="status">conectando na API…</span>
+    </div>
+    <canvas id="cena" width="1000" height="560"></canvas>
+    <div id="hud"></div>
+    <p><a href="/index.html">← comparação gravada (trajectories)</a></p>
+    <script type="module" src="/src/ao-vivo/main.ts"></script>
+  </body>
+</html>

@@ -20,6 +20,13 @@ const RUN = path.join(LOCAL, 'run');
 /** Instâncias de longa duração. `disponivel` garante falha aberta: sem stack, sem instância. */
 const INSTANCIAS = [
   {
+    id: 'sim-ao-vivo',
+    nome: 'Simulação ao vivo 2 eixos (API :8765)',
+    disponivel: () => fs.existsSync(path.join(ROOT, 'sim', 'pyproject.toml')),
+    cmd: ['uv', 'run', '--directory', 'sim', 'python', '-m', 'servidor.ao_vivo'],
+    url: 'http://localhost:8765/api/estado',
+  },
+  {
     id: 'web-vite',
     nome: 'Frontend de animação (Vite)',
     disponivel: () => fs.existsSync(path.join(ROOT, 'web', 'package.json')),

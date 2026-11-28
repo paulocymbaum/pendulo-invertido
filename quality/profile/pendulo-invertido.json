@@ -28,8 +28,8 @@
     {
       "id": "experimentos",
       "nome": "Experimentos comparativos",
-      "stack": "Python (uv) — runs, métricas, export de trajetórias",
-      "globs": ["sim/experimentos/**"],
+      "stack": "Python (uv) — runs, métricas, export de trajetórias e API ao vivo",
+      "globs": ["sim/experimentos/**", "sim/servidor/**"],
       "doc": "docs/ARQUITETURA.md"
     },
     {
