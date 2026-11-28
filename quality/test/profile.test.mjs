@@ -25,16 +25,23 @@ const TEM_EXEMPLO = fs.existsSync(path.join(EXAMPLE_DIR, 'profile.json'));
 const SEM_EXEMPLO = TEM_EXEMPLO ? false : 'quality/examples/exemplo-saas não incluído no pacote npm';
 const exemplo = loadProfile({ dir: EXAMPLE_DIR, env: {} });
 
-test('perfil ATIVO é o genérico do núcleo: sem host, sem produto, sem erro', () => {
+test('perfil ATIVO valida contra o schema v1 — genérico do núcleo ou semeado do hospedeiro', () => {
   assert.deepEqual(PROFILE_ERRORS, []);
-  assert.equal(PROFILE.name, 'default');
-  assert.deepEqual(PROFILE.layers, []);
-  assert.deepEqual(PROFILE.boundaries, []);
-  assert.deepEqual(PROFILE.pii.literalPatterns, []);
-  assert.equal(PROFILE.tracker.provider, 'none');
-  assert.equal(PROFILE.gitflow, null);
-  assert.equal(PROFILE.prompt.overlay, '', 'núcleo não carrega overlay de produto');
-  assert.equal(PROFILE_FILE, null);
+  if (PROFILE_FILE == null) {
+    // Mundo repo-núcleo (upstream): sem perfil semeado, defaults genéricos do motor.
+    assert.equal(PROFILE.name, 'default');
+    assert.deepEqual(PROFILE.layers, []);
+    assert.deepEqual(PROFILE.boundaries, []);
+    assert.deepEqual(PROFILE.pii.literalPatterns, []);
+    assert.equal(PROFILE.tracker.provider, 'none');
+    assert.equal(PROFILE.gitflow, null);
+    assert.equal(PROFILE.prompt.overlay, '', 'núcleo não carrega overlay de produto');
+  } else {
+    // Mundo hospedeiro (harness-init semeou quality/profile/<nome>.json): stub válido e carregado.
+    assert.ok(fs.existsSync(PROFILE_FILE), 'perfil ativo existe no disco');
+    assert.equal(PROFILE.schemaVersion, 1);
+    assert.ok(typeof PROFILE.name === 'string' && PROFILE.name.length > 0);
+  }
 });
 
 test('perfil de EXEMPLO (fluxo) valida contra o schema v1 — nenhum erro', { skip: SEM_EXEMPLO }, () => {
@@ -86,9 +93,12 @@ test('runners por stack (F2–F6): campos no DEFAULTS, objeto ou ausente no sche
   assert.deepEqual(ok, []);
 });
 
-test('gitflow: exemplo traz RELEASE permanente; núcleo cai no fallback legado', () => {
-  assert.deepEqual(exemplo.profile.gitflow.permanent, ['main', 'develop', 'RELEASE']);
+test('gitflow: núcleo cai no fallback legado (main/develop/RELEASE)', () => {
   assert.deepEqual(PERMANENT, ['main', 'develop', 'RELEASE'], 'fallback legado do gitflow.mjs');
+});
+
+test('gitflow: exemplo traz RELEASE permanente', { skip: SEM_EXEMPLO }, () => {
+  assert.deepEqual(exemplo.profile.gitflow.permanent, ['main', 'develop', 'RELEASE']);
 });
 
 test('overlay: exemplo tem fonte viva, pack e skills; núcleo não espelha overlay nenhum', { skip: SEM_EXEMPLO }, () => {
