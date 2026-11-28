@@ -18,12 +18,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
 
-from controle.lqr_duplo import LqrDuploPolicy
+from controle.lqr_forcado import LqrForcadoPolicy
 from controle.politicas import PidPolicy
 from fisica.dinamica import DT, limitar_forca, passo_rk4
-from fisica.duplo import DT as DT_DUPLO
-from fisica.duplo import limitar_forca as limitar_forca_duplo
-from fisica.duplo import passo_rk4 as passo_rk4_duplo
+from fisica.forcado import ALPHA, DT as DT_FORCADO, passo_rk4 as passo_rk4_forcado
 from treino.evolucao import MELHOR_EVOLUIDO
 
 PORTA = 8765
@@ -81,19 +79,19 @@ class SimulacaoAoVivo:
             return {"esquema": "estado_ao_vivo", "versao": 1, "t": round(self.t, 3), "politica": "PID_EVOLUTIVO", "eixos": eixos}
 
 
-class SimulacaoDuplo:
-    """Pêndulo DUPLO (2 hastes, LQR) ao vivo: passo() puro e testável."""
+class SimulacaoForcado:
+    """Pêndulo FORCADO (V de 2 hastes, 1 junta) ao vivo: passo() puro e testável."""
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.politica = LqrDuploPolicy()
+        self.politica = LqrForcadoPolicy()
         self.reiniciar()
 
     def reiniciar(self):
-        """Volta ao estado inicial perturbado perto da upright."""
+        """Volta ao estado inicial perturbado perto da upright (θ pequeno)."""
         with self.lock:
             self.t = 0.0
-            self.estado = np.array([0.0, 0.0, 0.12, -0.04, -0.08, 0.0])
+            self.estado = np.array([0.0, 0.0, 0.12, -0.04])
             self.forca = 0.0
 
     def perturbar(self, impulso):
@@ -106,21 +104,22 @@ class SimulacaoDuplo:
         with self.lock:
             forca = self.politica.acao(self.estado)
             self.forca = forca
-            self.estado = passo_rk4_duplo(self.estado, forca, DT_DUPLO)
-            self.t += DT_DUPLO
+            self.estado = passo_rk4_forcado(self.estado, forca, DT_FORCADO)
+            self.t += DT_FORCADO
 
     def estado_json(self):
-        """Snapshot no formato consumido pela página duplo.html."""
+        """Snapshot: as DUAS hastes do V (th1 = θ+ALPHA, th2 = θ−ALPHA) — 1 junta."""
         with self.lock:
+            th = float(self.estado[2])
             return {
-                "esquema": "estado_duplo",
+                "esquema": "estado_forcado",
                 "versao": 1,
                 "t": round(self.t, 3),
-                "politica": "LQR_DUPLO",
+                "politica": "LQR_FORCADO",
                 "carrinho": {"x": round(float(self.estado[0]), 4)},
                 "hastes": {
-                    "th1": round(float(self.estado[2]), 4),
-                    "th2": round(float(self.estado[4]), 4),
+                    "th1": round(th + ALPHA, 4),
+                    "th2": round(th - ALPHA, 4),
                 },
                 "forca": round(self.forca, 3),
             }
@@ -130,7 +129,7 @@ class HandlerApi(BaseHTTPRequestHandler):
     """Rotas da API; as simulações vivem nos atributos de classe."""
 
     simulacao: SimulacaoAoVivo
-    duplo: SimulacaoDuplo
+    forcado: SimulacaoForcado
 
     def _json(self, codigo, dados):
         corpo = json.dumps(dados).encode("utf-8")
@@ -144,7 +143,7 @@ class HandlerApi(BaseHTTPRequestHandler):
         if self.path == "/api/estado":
             self._json(200, self.simulacao.estado_json())
         elif self.path == "/api/duplo/estado":
-            self._json(200, self.duplo.estado_json())
+            self._json(200, self.forcado.estado_json())
         else:
             self._json(404, {"erro": "rota desconhecida"})
 
@@ -166,12 +165,12 @@ class HandlerApi(BaseHTTPRequestHandler):
             self._json(200, {"ok": True})
         elif self.path == "/api/duplo/perturbacao":
             try:
-                self.duplo.perturbar(corpo.get("impulso"))
+                self.forcado.perturbar(corpo.get("impulso"))
                 self._json(200, {"ok": True})
             except (ValueError, TypeError) as erro:
                 self._json(400, {"erro": str(erro)})
         elif self.path == "/api/duplo/reiniciar":
-            self.duplo.reiniciar()
+            self.forcado.reiniciar()
             self._json(200, {"ok": True})
         else:
             self._json(404, {"erro": "rota desconhecida"})
@@ -182,9 +181,9 @@ class HandlerApi(BaseHTTPRequestHandler):
 
 def main():
     simulacao = SimulacaoAoVivo()
-    duplo = SimulacaoDuplo()
+    forcado = SimulacaoForcado()
     HandlerApi.simulacao = simulacao
-    HandlerApi.duplo = duplo
+    HandlerApi.forcado = forcado
 
     def laco_tempo_real():
         while True:
@@ -193,16 +192,16 @@ def main():
             gasto = time.monotonic() - inicio
             time.sleep(max(0.0, DT - gasto))
 
-    def laco_duplo():
+    def laco_forcado():
         while True:
             inicio = time.monotonic()
-            duplo.passo()
+            forcado.passo()
             gasto = time.monotonic() - inicio
-            time.sleep(max(0.0, DT_DUPLO - gasto))
+            time.sleep(max(0.0, DT_FORCADO - gasto))
 
     threading.Thread(target=laco_tempo_real, daemon=True).start()
-    threading.Thread(target=laco_duplo, daemon=True).start()
-    print(f"API ao vivo em http://127.0.0.1:{PORTA} (2 eixos + duplo, dt {DT}s)")
+    threading.Thread(target=laco_forcado, daemon=True).start()
+    print(f"API ao vivo em http://127.0.0.1:{PORTA} (2 eixos + forcado V, dt {DT}s)")
     ThreadingHTTPServer(("127.0.0.1", PORTA), HandlerApi).serve_forever()
 
 
