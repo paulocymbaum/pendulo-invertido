@@ -1,8 +1,11 @@
 """Testes do GA evolutivo: determinismo, elitismo (nunca piora) e limites dos genes."""
 
+import pytest
+
 from treino.evolucao import (
     GENES,
     LIMITES,
+    MELHOR_EVOLUIDO,
     SEMENTE_CANONICA,
     avaliar,
     evoluir,
@@ -35,3 +38,11 @@ def test_evolucao_ao_menos_iguala_a_semente():
     """Semente canônica na população + elitismo => resultado nunca pior que o ponto de partida."""
     melhor, _ = evoluir({"pop": 8, "geracoes": 5, "seed": 42})
     assert avaliar(melhor) <= avaliar(SEMENTE_CANONICA) + 1e-6
+
+
+def test_melhor_evoluido_constante_confere_com_a_corrida_canonica():
+    """Guard-rail: a constante MELHOR_EVOLUIDO é exatamente o que o GA canônico devolve."""
+    melhor, _ = evoluir()
+    for gene in GENES:
+        assert melhor[gene] == pytest.approx(MELHOR_EVOLUIDO[gene], abs=1e-2)
+    assert avaliar(MELHOR_EVOLUIDO) <= avaliar(SEMENTE_CANONICA)
