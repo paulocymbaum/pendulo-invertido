@@ -1,10 +1,10 @@
 """Aprendizado evolutivo SEM gradiente/backprop: GA recalcula os ganhos do PID.
 
-Algoritmo genético canônico: população -> avaliação (custo do episódio) ->
-elitismo + seleção por torneio + cruzamento uniforme + mutação gaussiana.
-Determinístico (seed); o indivíduo semente são os ganhos canônicos do estudo,
-então o elitismo GARANTE que o resultado nunca é pior que o ponto de partida.
-Enum canônico do resultado: PID_EVOLUTIVO (contracts/trajetoria.schema.json).
+Delega o algoritmo genético ao `treino/genetico.py` (implementação única do
+GA — exigida pelo gate de duplicação); os GENES são os 5 ganhos do PID e o
+indivíduo semente são os ganhos canônicos do estudo. Determinístico (seed);
+elitismo GARANTE que o resultado nunca é pior que o ponto de partida. Enum
+canônico do resultado: PID_EVOLUTIVO (contracts/trajetoria.schema.json).
 """
 
 import json
@@ -15,6 +15,7 @@ import numpy as np
 from controle.politicas import PidPolicy
 from experimentos.comparativo import ESTADO0, PASTA_SAIDA, exportar_trajetoria, rodar_episodio
 from fisica.dinamica import DT, HORIZONTE, passo_rk4
+from treino import genetico
 
 GENES = ("kp", "ki", "kd", "kx", "kdx")
 LIMITES = {
@@ -30,6 +31,7 @@ SEMENTE_CANONICA = {"kp": 60.0, "ki": 3.0, "kd": 14.0, "kx": 0.2, "kdx": 0.4}
 # Registrado como constante do estudo (consumidor: servidor ao vivo, 2 eixos).
 # Guard-rail: test_treino garante que evoluir(seed=42) devolve exatamente estes ganhos.
 MELHOR_EVOLUIDO = {"kp": 62.89, "ki": 1.37, "kd": 15.04, "kx": 0.05, "kdx": 0.11}
+LIMITES_VETOR = [LIMITES[g] for g in GENES]
 
 
 def formatar(ganhos):
@@ -74,61 +76,30 @@ def avaliar(ganhos, total=None):
     return custo
 
 
-def aleatorio(rng):
-    """Indivíduo uniformemente amostrado dentro dos limites."""
-    return {g: float(rng.uniform(LIMITES[g][0], LIMITES[g][1])) for g in GENES}
+def avaliar_vetor(vetor, total=None):
+    """Custo a partir do vetor de genes (interface do GA genérico)."""
+    return avaliar(dict(zip(GENES, vetor)), total)
 
 
-def mutar(ganhos, rng, sigma=0.12):
-    """Mutação gaussiana por gene (sigma fração da faixa do gene)."""
-    novo = dict(ganhos)
-    for g in GENES:
-        faixa = LIMITES[g][1] - LIMITES[g][0]
-        novo[g] = novo[g] + float(rng.normal(0.0, sigma * faixa))
-    return limitar(novo)
-
-
-def cruzar(pai, mae, rng):
-    """Cruzamento uniforme: cada gene vem de um dos pais com 50% de chance."""
-    return {g: pai[g] if rng.random() < 0.5 else mae[g] for g in GENES}
-
-
-def torneio(populacao, custos, rng, tamanho=3):
-    """Seleção por torneio: o melhor de `tamanho` indivíduos sorteados."""
-    ids = rng.choice(len(populacao), size=tamanho, replace=False)
-    vencedor = min(ids, key=lambda i: custos[i])
-    return populacao[vencedor]
+def semente_vetor():
+    """Semente canônica como vetor na ordem de GENES."""
+    return [SEMENTE_CANONICA[g] for g in GENES]
 
 
 def padrao_config(config):
-    """Config do GA com defaults canônicos do estudo; overrides por chave."""
+    """Defaults canônicos do estudo para o PID (pop/gerações acima do genérico)."""
     base = {"pop": 14, "geracoes": 18, "seed": 42, "sigma": 0.12, "elite": 2, "semente": None}
     base.update(config or {})
     return base
 
 
 def evoluir(config=None, verboso=False):
-    """Roda o GA e devolve (melhor_ganhos, historico_de_melhor_custo_por_geracao)."""
+    """GA do PID: delega ao genético genérico (mesma sequência de RNG) e
+    devolve (ganhos_dict, historico_do_melhor_custo)."""
     c = padrao_config(config)
-    semente = c["semente"] or SEMENTE_CANONICA
-    rng = np.random.default_rng(c["seed"])
-    populacao = [dict(semente)] + [aleatorio(rng) for _ in range(c["pop"] - 1)]
-    historico = []
-    melhor = dict(semente)
-    for geracao in range(c["geracoes"]):
-        custos = [avaliar(ind) for ind in populacao]
-        pares = sorted(zip(custos, populacao), key=lambda par: par[0])
-        historico.append(float(pares[0][0]))
-        melhor = dict(pares[0][1])
-        if verboso:
-            print(f"  gen {geracao + 1:02d}: custo {pares[0][0]:8.2f} | {formatar(melhor)}")
-        nova = [dict(ind) for _, ind in pares[: c["elite"]]]
-        while len(nova) < c["pop"]:
-            pai = torneio(populacao, custos, rng)
-            mae = torneio(populacao, custos, rng)
-            nova.append(mutar(cruzar(pai, mae, rng), rng, c["sigma"]))
-        populacao = nova
-    return melhor, historico
+    c["semente"] = semente_vetor()
+    melhor, historico = genetico.evoluir(LIMITES_VETOR, avaliar_vetor, c, verboso)
+    return dict(zip(GENES, melhor)), historico
 
 
 def exportar_treino(ganhos, historico, custo_semente):

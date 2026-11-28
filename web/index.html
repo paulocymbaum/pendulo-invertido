@@ -4,33 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Pêndulo invertido — comparação de políticas</title>
-    <style>
-      :root { color-scheme: dark; }
-      body {
-        background: #12141a; color: #d7dae0;
-        font-family: system-ui, sans-serif; margin: 24px;
-      }
-      h1 { font-size: 1.2rem; font-weight: 600; }
-      #painel {
-        display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
-        gap: 16px; max-width: 1400px;
-      }
-      .cartao { background: #1a1d26; border: 1px solid #2a2e3a; border-radius: 10px; padding: 12px; }
-      .cartao h2 { font-size: 0.95rem; margin: 0 0 8px; }
-      canvas { width: 100%; border-radius: 6px; background: #14161d; display: block; }
-      .hud { font-variant-numeric: tabular-nums; font-size: 0.85rem; color: #9aa1ad; margin-top: 6px; }
-      #controles { display: flex; gap: 8px; align-items: center; margin: 16px 0; }
-      button, select {
-        background: #232838; color: #d7dae0; border: 1px solid #3a4052;
-        border-radius: 6px; padding: 6px 14px; cursor: pointer; font-size: 0.9rem;
-      }
-      button:hover { background: #2c3247; }
-      #status { color: #e8b84b; font-size: 0.9rem; }
-      .legenda-queda { color: #e0705e; }
-      .legenda-estavel { color: #6fc286; }
-    </style>
+    <link rel="stylesheet" href="/estilo.css" />
   </head>
   <body>
+    <nav class="navegacao">
+      <a href="/index.html"><b>1 eixo (gravado)</b></a>
+      <a href="/ao-vivo.html">2 eixos (isométrico)</a>
+      <a href="/duplo.html">duplo (ao vivo)</a>
+    </nav>
     <h1>Controle de pêndulo invertido — comparação lado a lado (mesma seed, mesmo relógio)</h1>
     <div id="controles">
       <button id="btn-play">⏸ pausar</button>
@@ -45,7 +26,7 @@
       </select>
       <span id="status">carregando trajetórias…</span>
     </div>
-    <div id="painel"></div>
+    <div id="painel" class="painel-grid"></div>
     <p style="margin-top:16px">
       <a href="/ao-vivo.html">🧪 Ao vivo: pêndulo de dois eixos — perturbe o eixo X com o mouse</a> ·
       <a href="/duplo.html">🎯 Ao vivo: pêndulo FORCADO (V — 2 hastes, 1 junta) com LQR</a>

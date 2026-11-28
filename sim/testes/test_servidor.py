@@ -56,3 +56,31 @@ def test_reiniciar_volta_ao_inicial():
     sim.reiniciar()
     assert sim.t == 0.0
     assert float(sim.eixos["x"][2]) == 0.15
+
+
+def test_comparativo_duplo_tem_tres_paineis():
+    """A visão comparativa do duplo expõe TRÊS painéis (LQR, PD_EVOLUTIVO, SEM_CONTROLE)."""
+    from servidor.ao_vivo import ComparativoDuplo
+
+    comparativo = ComparativoDuplo()
+    dados = comparativo.estado_json()
+    nomes = [p["politica"] for p in dados["painel"]]
+    assert nomes == ["LQR", "PD_EVOLUTIVO", "SEM_CONTROLE"]
+    assert all(abs(p["th1"]) < 0.5 for p in dados["painel"])
+
+
+def test_perturbacao_duplo_e_compartilhada_pelos_paineis():
+    """O MESMO impulso parte os três episódios (justo); depois cada um reage."""
+    from servidor.ao_vivo import ComparativoDuplo
+
+    comparativo = ComparativoDuplo()
+    comparativo.perturbar(1.2)
+    velocidades = [float(e[1]) for e in comparativo.estados]
+    assert velocidades == [1.2, 1.2, 1.2], "o mesmo chute deve partir os três"
+    for _ in range(10):
+        comparativo.passo()
+    dados = comparativo.estado_json()
+    assert len(dados["painel"]) == 3 and dados["t"] > 0.0, "mesmo relógio para os três"
+    th1_lqr = dados["painel"][0]["th1"]
+    th1_sem = dados["painel"][2]["th1"]
+    assert th1_lqr != th1_sem, "com controle e sem controle devem divergir"

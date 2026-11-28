@@ -4,6 +4,7 @@ import numpy as np
 
 from controle.lqr_duplo import LqrDuploPolicy
 from fisica.duplo import DT, energia, limitar_forca, passo_rk4
+from treino.evolucao_duplo import PD_EVOLUIDO_DUPLO, evoluir_duplo
 
 
 def test_determinismo():
@@ -56,5 +57,21 @@ def test_lqr_recupera_impulso_no_carrinho():
     estado = np.array([0.0, 1.2, 0.0, 0.0, 0.0, 0.0])
     for _ in range(400):
         estado = passo_rk4(estado, limitar_forca(politica.acao(estado)), DT)
+    assert abs(float(estado[2])) < 0.05
+    assert abs(float(estado[4])) < 0.05
+
+
+def test_pd_evoluido_constante_confere_com_a_corrida_canonica():
+    """Guard-rail: PD_EVOLUIDO_DUPLO é exatamente o que o GA canônico devolve."""
+    melhor, _ = evoluir_duplo()
+    assert melhor == PD_EVOLUIDO_DUPLO
+
+
+def test_pd_evoluido_estabiliza_o_duplo():
+    """O painel PD_EVOLUTIVO da visão ao vivo: ganhos evoluídos seguram o duplo."""
+    politica = LqrDuploPolicy(ganhos_k=np.array(PD_EVOLUIDO_DUPLO))
+    estado = np.array([0.0, 0.0, 0.12, -0.04, -0.08, 0.0])
+    for _ in range(400):
+        estado = passo_rk4(estado, politica.acao(estado), DT)
     assert abs(float(estado[2])) < 0.05
     assert abs(float(estado[4])) < 0.05

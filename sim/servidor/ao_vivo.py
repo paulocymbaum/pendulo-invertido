@@ -18,11 +18,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
 
-from controle.lqr_forcado import LqrForcadoPolicy
+from controle.lqr_duplo import LqrDuploPolicy, SemControleDuplo
 from controle.politicas import PidPolicy
 from fisica.dinamica import DT, limitar_forca, passo_rk4
-from fisica.forcado import ALPHA, DT as DT_FORCADO, passo_rk4 as passo_rk4_forcado
+from fisica.duplo import DT as DT_DUPLO, passo_rk4 as passo_rk4_duplo
 from treino.evolucao import MELHOR_EVOLUIDO
+from treino.evolucao_duplo import PD_EVOLUIDO_DUPLO
 
 PORTA = 8765
 PERTURB_MAX = 2.0  # m/s, saturacao do impulso por comando (poka-yoke)
@@ -79,49 +80,64 @@ class SimulacaoAoVivo:
             return {"esquema": "estado_ao_vivo", "versao": 1, "t": round(self.t, 3), "politica": "PID_EVOLUTIVO", "eixos": eixos}
 
 
-class SimulacaoForcado:
-    """Pêndulo FORCADO (V de 2 hastes, 1 junta) ao vivo: passo() puro e testável."""
+class ComparativoDuplo:
+    """TRÊS episódios do duplo em paralelo (LQR, PD_EVOLUTIVO, SEM_CONTROLE)
+    com perturbações COMPARTILHADAS — comparação justa, mesmo relógio."""
+
+    ESTADO_INICIAL = [0.0, 0.0, 0.12, -0.04, -0.08, 0.0]
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.politica = LqrForcadoPolicy()
+        self.episodios = [
+            ("LQR", LqrDuploPolicy()),
+            ("PD_EVOLUTIVO", LqrDuploPolicy(ganhos_k=np.array(PD_EVOLUIDO_DUPLO))),
+            ("SEM_CONTROLE", SemControleDuplo()),
+        ]
         self.reiniciar()
 
     def reiniciar(self):
-        """Volta ao estado inicial perturbado perto da upright (θ pequeno)."""
+        """Reinicia os TRÊS episódios na MESMA condição inicial (justo)."""
         with self.lock:
             self.t = 0.0
-            self.estado = np.array([0.0, 0.0, 0.12, -0.04])
-            self.forca = 0.0
+            for _, politica in self.episodios:
+                politica.reset()
+            self.estados = [np.array(self.ESTADO_INICIAL) for _ in self.episodios]
+            self.forcas = [0.0 for _ in self.episodios]
 
     def perturbar(self, impulso):
-        """Impulso de velocidade no carrinho (Δẋ), saturado em ±PERTURB_MAX."""
+        """Aplica o MESMO impulso nos TRÊS episódios (comparação justa)."""
         with self.lock:
-            self.estado[1] += float(np.clip(float(impulso), -PERTURB_MAX, PERTURB_MAX))
+            for estado in self.estados:
+                estado[1] += float(np.clip(float(impulso), -PERTURB_MAX, PERTURB_MAX))
 
     def passo(self):
-        """Um passo de integração RK4 com o LQR."""
+        """Um passo RK4 dos três episódios (mesma ordem, mesmo t)."""
         with self.lock:
-            forca = self.politica.acao(self.estado)
-            self.forca = forca
-            self.estado = passo_rk4_forcado(self.estado, forca, DT_FORCADO)
-            self.t += DT_FORCADO
+            for i, (_, politica) in enumerate(self.episodios):
+                forca = politica.acao(self.estados[i])
+                self.forcas[i] = forca
+                self.estados[i] = passo_rk4_duplo(self.estados[i], forca, DT_DUPLO)
+            self.t += DT_DUPLO
 
     def estado_json(self):
-        """Snapshot: as DUAS hastes do V (th1 = θ+ALPHA, th2 = θ−ALPHA) — 1 junta."""
+        """Snapshot comparativo: um painel por política, MESMO relógio."""
         with self.lock:
-            th = float(self.estado[2])
+            paineis = []
+            for (nome, _), forca, estado in zip(self.episodios, self.forcas, self.estados):
+                paineis.append(
+                    {
+                        "politica": nome,
+                        "x": round(float(estado[0]), 4),
+                        "th1": round(float(estado[2]), 4),
+                        "th2": round(float(estado[4]), 4),
+                        "forca": round(forca, 3),
+                    }
+                )
             return {
-                "esquema": "estado_forcado",
+                "esquema": "estado_duplo_comparativo",
                 "versao": 1,
                 "t": round(self.t, 3),
-                "politica": "LQR_FORCADO",
-                "carrinho": {"x": round(float(self.estado[0]), 4)},
-                "hastes": {
-                    "th1": round(th + ALPHA, 4),
-                    "th2": round(th - ALPHA, 4),
-                },
-                "forca": round(self.forca, 3),
+                "painel": paineis,
             }
 
 
@@ -129,7 +145,7 @@ class HandlerApi(BaseHTTPRequestHandler):
     """Rotas da API; as simulações vivem nos atributos de classe."""
 
     simulacao: SimulacaoAoVivo
-    forcado: SimulacaoForcado
+    comparativo: ComparativoDuplo
 
     def _json(self, codigo, dados):
         corpo = json.dumps(dados).encode("utf-8")
@@ -143,7 +159,7 @@ class HandlerApi(BaseHTTPRequestHandler):
         if self.path == "/api/estado":
             self._json(200, self.simulacao.estado_json())
         elif self.path == "/api/duplo/estado":
-            self._json(200, self.forcado.estado_json())
+            self._json(200, self.comparativo.estado_json())
         else:
             self._json(404, {"erro": "rota desconhecida"})
 
@@ -165,12 +181,12 @@ class HandlerApi(BaseHTTPRequestHandler):
             self._json(200, {"ok": True})
         elif self.path == "/api/duplo/perturbacao":
             try:
-                self.forcado.perturbar(corpo.get("impulso"))
+                self.comparativo.perturbar(corpo.get("impulso"))
                 self._json(200, {"ok": True})
             except (ValueError, TypeError) as erro:
                 self._json(400, {"erro": str(erro)})
         elif self.path == "/api/duplo/reiniciar":
-            self.forcado.reiniciar()
+            self.comparativo.reiniciar()
             self._json(200, {"ok": True})
         else:
             self._json(404, {"erro": "rota desconhecida"})
@@ -181,9 +197,9 @@ class HandlerApi(BaseHTTPRequestHandler):
 
 def main():
     simulacao = SimulacaoAoVivo()
-    forcado = SimulacaoForcado()
+    comparativo = ComparativoDuplo()
     HandlerApi.simulacao = simulacao
-    HandlerApi.forcado = forcado
+    HandlerApi.comparativo = comparativo
 
     def laco_tempo_real():
         while True:
@@ -192,16 +208,16 @@ def main():
             gasto = time.monotonic() - inicio
             time.sleep(max(0.0, DT - gasto))
 
-    def laco_forcado():
+    def laco_comparativo():
         while True:
             inicio = time.monotonic()
-            forcado.passo()
+            comparativo.passo()
             gasto = time.monotonic() - inicio
-            time.sleep(max(0.0, DT_FORCADO - gasto))
+            time.sleep(max(0.0, DT_DUPLO - gasto))
 
     threading.Thread(target=laco_tempo_real, daemon=True).start()
-    threading.Thread(target=laco_forcado, daemon=True).start()
-    print(f"API ao vivo em http://127.0.0.1:{PORTA} (2 eixos + forcado V, dt {DT}s)")
+    threading.Thread(target=laco_comparativo, daemon=True).start()
+    print(f"API ao vivo em http://127.0.0.1:{PORTA} (2 eixos + 2 hastes duplo, dt {DT}s)")
     ThreadingHTTPServer(("127.0.0.1", PORTA), HandlerApi).serve_forever()
 
 
