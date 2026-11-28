@@ -1,0 +1,13 @@
+[project]
+name = "pendulo-invertido-sim"
+version = "0.1.0"
+description = "Nucleo de estudos: fisica do cart-pole, politicas de controle e experimentos comparativos"
+requires-python = ">=3.12"
+dependencies = ["numpy>=2.0"]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["testes"]
+pythonpath = ["."]
