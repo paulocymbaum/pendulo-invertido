@@ -55,11 +55,14 @@ sim/treino/checkpoints/
 .DS_Store
 *.swp
 
-# Estado local dos gates e relatórios gerados do harness
+# Estado local do gates e relatórios gerados do harness
 quality/.state/
 quality/reports/
 .claude/.state/
 .claude/settings.local.json
+
+# Estado local do bootstrap único (logs e pids das instâncias)
+.local/
 
 # Grafo de conhecimento do graphify (gerado localmente: node quality/agents/graphify-build.mjs)
 graphify-out/

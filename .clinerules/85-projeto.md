@@ -23,6 +23,7 @@ física determinística, políticas puras, contrato JSON versionado entre núcle
 
 ## Comandos canônicos (nomes, nunca valores)
 
+- **Bootstrap local único**: `node dev.mjs` (setup + gates + testes + sobe instâncias; `--setup-only` / `--stop`)
 - Testes Python: `uv run --directory sim pytest -q`
 - Frontend (quando existir): `pnpm --dir web test` · `pnpm --dir web build`
 - Gates: `node quality/run.mjs --tier rapido` (a cada edição) · `--tier rotina` (ao concluir)

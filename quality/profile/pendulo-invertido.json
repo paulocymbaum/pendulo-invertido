@@ -50,7 +50,7 @@
       "id": "qualidade",
       "nome": "Harness e agentes",
       "stack": "Node 22 sem deps — motor de gates, hooks, skills",
-      "globs": ["quality/**", ".claude/**", ".clinerules/**", "scripts/**", "AGENTS.md"],
+      "globs": ["quality/**", ".claude/**", ".clinerules/**", "scripts/**", "dev.mjs", "AGENTS.md"],
       "doc": "docs/harness/INDEX.md"
     },
     {
