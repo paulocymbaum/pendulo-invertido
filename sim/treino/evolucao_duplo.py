@@ -55,7 +55,7 @@ def avaliar_duplo(vetor, total=None):
     for _ in range(passos_total):
         forca = politica.acao(estado)
         soma_theta += abs(float(estado[2])) + abs(float(estado[4]))
-        soma_forca += abs(forca)
+        soma_forca += abs(float(forca))
         estado = passo_rk4(estado, forca, DT)
         if abs(float(estado[2])) > 1.0 or abs(float(estado[4])) > 1.0:
             caiu = True

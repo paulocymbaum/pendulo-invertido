@@ -29,7 +29,15 @@ from treino.evolucao import (
     MELHOR_EVOLUIDO,
     SEMENTE_CANONICA,
 )
-from treino.evolucao_duplo import PD_EVOLUIDO_DUPLO, PD_NAIVO, TREINO_HISTORICO_DUPLO, avaliar_duplo
+from treino.evolucao_duplo import (
+    CUSTO_MELHOR_DUPLO,
+    CUSTO_SEMENTE_DUPLO,
+    GENES_DUPLO,
+    PD_EVOLUIDO_DUPLO,
+    PD_NAIVO,
+    TREINO_HISTORICO_DUPLO,
+    avaliar_duplo,
+)
 
 PORTA = 8765
 PERTURB_MAX = 2.0  # m/s, saturacao do impulso por comando (poka-yoke)
@@ -154,7 +162,7 @@ def treino_json():
     DUPLO: histórico combinado dos 2 estágios (semente com sinal invertido → melhor) +
     ganhos de referência (LQR) para a tabela de diferenças.
     """
-    ganhos_lqr = list(ganhos_lqr_duplo())
+    vetor_lqr = [float(g) for g in np.asarray(ganhos_lqr()).reshape(-1)]
     return {
         "esquema": "treino",
         "versao": 1,
@@ -173,10 +181,14 @@ def treino_json():
             "historico": [round(v, 4) for v in TREINO_HISTORICO_DUPLO],
             "custo_semente": round(CUSTO_SEMENTE_DUPLO, 4),
             "custo_melhor": round(CUSTO_MELHOR_DUPLO, 4),
-            "ganhos_semente": dict(PD_NAIVO),
-            "ganhos_melhor": dict(PD_EVOLUIDO_DUPLO),
-            "lqr_ganhos": ganhos_lqr,
-            "lqr_custo": round(avaliar_duplo(ganhos_lqr), 4),
+            "ganhos_semente": dict(zip(GENES_DUPLO, PD_NAIVO)),
+            "pd_naivo_ganhos": list(PD_NAIVO),
+            "pd_evoluido_ganhos": list(PD_EVOLUIDO_DUPLO),
+            "pd_naivo_custo": round(CUSTO_SEMENTE_DUPLO, 4),
+            "pd_evoluido_custo": round(CUSTO_MELHOR_DUPLO, 4),
+            "ganhos_melhor": dict(zip(GENES_DUPLO, PD_EVOLUIDO_DUPLO)),
+            "lqr_ganhos": vetor_lqr,
+            "lqr_custo": round(avaliar_duplo(vetor_lqr), 4),
         },
     }
 
