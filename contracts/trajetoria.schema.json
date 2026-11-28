@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "trajetoria.schema.json",
+  "title": "Trajetoria",
+  "description": "Contrato nucleo->web: uma trajetoria de episodio (uma politica, uma seed, um horizonte). Unidades SI; theta em rad com 0 = upright.",
+  "type": "object",
+  "required": ["schema", "versao", "meta", "passos"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "trajetoria" },
+    "versao": { "type": "integer", "const": 1 },
+    "meta": {
+      "type": "object",
+      "required": ["politica", "seed", "dt", "integrador"],
+      "additionalProperties": false,
+      "properties": {
+        "politica": { "enum": ["SEM_CONTROLE", "PID", "LQR", "MPC", "REDE_NEURAL"] },
+        "seed": { "type": "integer", "minimum": 0 },
+        "dt": { "type": "number", "exclusiveMinimum": 0 },
+        "integrador": { "enum": ["euler", "rk4"] },
+        "descricao": { "type": "string" }
+      }
+    },
+    "passos": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": ["t", "x", "theta", "forca"],
+        "additionalProperties": false,
+        "properties": {
+          "t": { "type": "number", "minimum": 0 },
+          "x": { "type": "number" },
+          "theta": { "type": "number" },
+          "forca": { "type": "number" }
+        }
+      }
+    }
+  }
+}
