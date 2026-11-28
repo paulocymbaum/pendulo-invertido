@@ -106,7 +106,14 @@ function desenharSeta(ctx: CanvasRenderingContext2D, arrastoPx: number): void {
 }
 
 function montarPaineis(paineis: Array<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; hud: HTMLElement }>): void {
-  const raiz = obter('painel-grid');
+  let raiz = document.getElementById('painel-grid');
+  if (!raiz) {
+    // Página antiga no cache do navegador (sem #painel-grid): cria o grid em vez de quebrar.
+    raiz = document.createElement('div');
+    raiz.id = 'painel-grid';
+    raiz.className = 'painel-grid';
+    document.body.appendChild(raiz);
+  }
   for (const politica of POLITICAS) {
     const cartao = document.createElement('div');
     cartao.className = 'cartao';
@@ -209,6 +216,13 @@ async function iniciar(): Promise<void> {
   requestAnimationFrame(quadro);
 }
 
-iniciar();
+iniciar().catch((erro) => {
+  // Falha visível (fail-visible): o dono vê O QUE quebrou, não uma página morta.
+  try {
+    obter('status').textContent = `erro na página: ${(erro as Error).message}`;
+  } catch (erro_status) {
+    console.error('erro na página do duplo:', erro, '| status:', erro_status);
+  }
+});
 
 export {};
