@@ -2,15 +2,166 @@
   "schemaVersion": 1,
   "name": "pendulo-invertido",
   "locale": "pt-BR",
-  "packs": [
-    "pii-br"
+  "packs": ["pii-br"],
+  "layers": [
+    {
+      "id": "fisica",
+      "nome": "Física do pêndulo",
+      "stack": "Python 3.12 (uv), NumPy — dinâmica do cart-pole, integradores (RK4/Euler), sem ML",
+      "globs": ["sim/fisica/**"],
+      "doc": "docs/ARQUITETURA.md"
+    },
+    {
+      "id": "controle",
+      "nome": "Políticas de controle",
+      "stack": "Python (uv) — interface ControlPolicy; PID, LQR, MPC, redes neurais/RL",
+      "globs": ["sim/controle/**"],
+      "doc": "docs/ARQUITETURA.md"
+    },
+    {
+      "id": "treino",
+      "nome": "Treino de redes",
+      "stack": "Python (uv), PyTorch — datasets, checkpoints, seeds",
+      "globs": ["sim/treino/**"],
+      "doc": "docs/ARQUITETURA.md"
+    },
+    {
+      "id": "experimentos",
+      "nome": "Experimentos comparativos",
+      "stack": "Python (uv) — runs, métricas, export de trajetórias",
+      "globs": ["sim/experimentos/**"],
+      "doc": "docs/ARQUITETURA.md"
+    },
+    {
+      "id": "contratos",
+      "nome": "Contratos núcleo↔web",
+      "stack": "JSON Schema versionado (trajetoria.schema.json)",
+      "globs": ["contracts/**"],
+      "doc": "docs/ARQUITETURA.md"
+    },
+    {
+      "id": "web",
+      "nome": "Frontend de animação",
+      "stack": "TypeScript + Vite, Canvas 2D, vitest",
+      "globs": ["web/**"],
+      "doc": null
+    },
+    {
+      "id": "qualidade",
+      "nome": "Harness e agentes",
+      "stack": "Node 22 sem deps — motor de gates, hooks, skills",
+      "globs": ["quality/**", ".claude/**", ".clinerules/**", "scripts/**", "AGENTS.md"],
+      "doc": "docs/harness/INDEX.md"
+    },
+    {
+      "id": "docs",
+      "nome": "Documentação",
+      "stack": "Markdown",
+      "globs": ["docs/**", "**/*.md"],
+      "doc": null
+    }
   ],
+  "riskMatrix": {
+    "levels": ["baixo", "medio", "alto", "critico"],
+    "ignoreGlobs": [
+      "quality/**",
+      ".claude/**",
+      ".clinerules/**",
+      "docs/**",
+      "**/*.md",
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/build/**",
+      "**/__pycache__/**",
+      "**/.venv/**",
+      "sim/treino/artefatos/**"
+    ],
+    "breakage": [
+      {
+        "level": "alto",
+        "reason": "corretude física e determinismo (convenção de sinais, unidades SI, seeds)",
+        "globs": ["sim/fisica/**"]
+      },
+      {
+        "level": "alto",
+        "reason": "contrato compartilhado núcleo↔web (mudança quebra núcleo E animação)",
+        "globs": ["contracts/**"]
+      },
+      {
+        "level": "medio",
+        "reason": "código do núcleo de estudos (políticas, treino, experimentos)",
+        "globs": ["sim/controle/**", "sim/treino/**", "sim/experimentos/**"]
+      },
+      {
+        "level": "medio",
+        "reason": "frontend de animação",
+        "globs": ["web/**"]
+      },
+      {
+        "level": "medio",
+        "reason": "dependências ou configuração de build",
+        "globs": ["**/package.json", "sim/pyproject.toml", "**/tsconfig*.json", "**/uv.lock"]
+      }
+    ],
+    "cost": []
+  },
+  "generatedGlobs": [
+    "**/*.g.dart",
+    "**/*.freezed.dart",
+    "**/*.mocks.dart",
+    "**/*.gr.dart",
+    "**/Migrations/**",
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/*.lock",
+    "**/package-lock.json",
+    "**/pnpm-lock.yaml",
+    "**/pubspec.lock",
+    "**/*.min.js",
+    "quality/.state/**",
+    "quality/reports/**",
+    "**/__pycache__/**",
+    "**/.venv/**",
+    "sim/treino/artefatos/**"
+  ],
+  "boundaries": [
+    {
+      "rule": "rule.webSemFisica",
+      "dart": false,
+      "applies": "^web/src/",
+      "bad": ["(^|/)sim/", "^\\.\\./sim/"],
+      "internalBad": []
+    }
+  ],
+  "runnerTs": {
+    "workspaces": [
+      {
+        "label": "web",
+        "root": "web",
+        "vitestHint": "pnpm --dir web test"
+      },
+      {
+        "label": "sim",
+        "root": "sim",
+        "python": {
+          "tool": "uv",
+          "args": ["run", "--directory", "sim", "pytest", "-q"],
+          "label": "pytest (sim)"
+        }
+      }
+    ]
+  },
+  "tracker": { "provider": "none" },
+  "gitflow": {
+    "permanent": ["main"],
+    "parentOf": { "feat": "main", "fix": "main", "chore": "main", "hotfix": "main" },
+    "mergeOk": { "feat": ["main"], "fix": ["main"], "chore": ["main"], "hotfix": ["main"] }
+  },
   "prompt": {
     "overlay": ".claude/PROJETO.md",
-    "domainSkills": [],
-    "domainRules": []
+    "domainSkills": ["dominio-pendulo", "contrato-trajetoria", "web-animacao"],
+    "domainRules": ["arquitetura-sim.md"]
   },
-  "tracker": {
-    "provider": "none"
-  }
+  "enums": {}
 }

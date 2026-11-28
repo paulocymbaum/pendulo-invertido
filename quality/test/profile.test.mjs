@@ -93,8 +93,13 @@ test('runners por stack (F2–F6): campos no DEFAULTS, objeto ou ausente no sche
   assert.deepEqual(ok, []);
 });
 
-test('gitflow: núcleo cai no fallback legado (main/develop/RELEASE)', () => {
-  assert.deepEqual(PERMANENT, ['main', 'develop', 'RELEASE'], 'fallback legado do gitflow.mjs');
+test('gitflow: núcleo sem gitflow no perfil cai no fallback legado; hospedeiro declara o próprio', () => {
+  if (PROFILE.gitflow == null) {
+    assert.deepEqual(PERMANENT, ['main', 'develop', 'RELEASE'], 'fallback legado do gitflow.mjs');
+  } else {
+    // Mundo hospedeiro: PERMANENT espelha o gitflow declarado no perfil (trunk simples aqui).
+    assert.deepEqual(PERMANENT, PROFILE.gitflow.permanent, 'PERMANENT segue o perfil do hospedeiro');
+  }
 });
 
 test('gitflow: exemplo traz RELEASE permanente', { skip: SEM_EXEMPLO }, () => {
