@@ -1,8 +1,16 @@
 import { useEffect, useRef } from 'react';
 import { useCanvasHiDPI } from '../hooks/useCanvasHiDPI';
 import { useArrastoImpulso } from '../hooks/useArrastoImpulso';
-import { desenharGraficoAvanco, desenharPainelDuplo, type Amostra } from '../desenho/duplo';
+import {
+  desenharGraficoAvanco,
+  desenharPainelDuplo,
+  estadoInterpolado,
+  type Amostra,
+  type EstadoDesenho,
+} from '../desenho/duplo';
 import type { PainelEstado } from '../tipos';
+
+const ATRASO_RENDER = 0.15; // s — o render interpola "um poll atrás" (suave a 60 fps)
 
 export interface PainelAlgoritmoProps {
   nome: string;
@@ -29,6 +37,7 @@ export function PainelAlgoritmo(props: PainelAlgoritmoProps) {
   const ativoRef = useRef(false);
   const inicioXRef = useRef(0);
   const arrastoRef = useArrastoImpulso(telaPendulo, (impulso) => propsRef.current.aoArrastar(impulso));
+  const escalaRef = useRef(90);
 
   useEffect(() => {
     let parado = false;
@@ -36,8 +45,16 @@ export function PainelAlgoritmo(props: PainelAlgoritmoProps) {
       if (parado) return;
       const atual = propsRef.current;
       const painel = atual.ultimos.current[atual.chave];
-      if (ctxPendulo) desenharPainelDuplo(ctxPendulo, LARGURA, ALTURA_PENDULO, painel, atual.cor);
       const amostras = atual.registros.current[atual.chave] || [];
+      let estado: EstadoDesenho | undefined = painel
+        ? { x: painel.x, th1: painel.th1, th2: painel.th2 }
+        : undefined;
+      if (amostras.length >= 2) {
+        const tAlvo = Math.max(0, amostras[amostras.length - 1].t - ATRASO_RENDER);
+        const suave = estadoInterpolado(amostras, tAlvo);
+        if (suave) estado = suave;
+      }
+      if (ctxPendulo) desenharPainelDuplo(ctxPendulo, LARGURA, ALTURA_PENDULO, estado, atual.cor, escalaRef);
       if (ctxGrafico) desenharGraficoAvanco(ctxGrafico, LARGURA, ALTURA_GRAFICO, amostras);
       if (hudRef.current && painel) {
         const g1 = ((painel.th1 * 180) / Math.PI).toFixed(1);
