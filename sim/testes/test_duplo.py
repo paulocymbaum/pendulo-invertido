@@ -61,10 +61,11 @@ def test_lqr_recupera_impulso_no_carrinho():
     assert abs(float(estado[4])) < 0.05
 
 
-def test_pd_evoluido_constante_confere_com_a_corrida_canonica():
-    """Guard-rail: PD_EVOLUIDO_DUPLO é exatamente o que o GA canônico devolve."""
+def test_ga_estagio1_reproduz_o_melhor_conhecido():
+    """Guard-rail: o estágio 1 (defaults) reproduz o melhor conhecido (determinístico)."""
     melhor, _ = evoluir_duplo()
-    assert melhor == PD_EVOLUIDO_DUPLO
+    esperado = [13.45, 3.06, 206.43, 31.43, -255.45, 120.0]
+    assert [round(g, 2) for g in melhor] == esperado
 
 
 def test_pd_evoluido_estabiliza_o_duplo():

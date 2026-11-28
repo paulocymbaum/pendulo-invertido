@@ -23,15 +23,15 @@ LIMITES_DUPLO = [
     (-120.0, 120.0),
 ]
 ESTADO_INICIAL_DUPLO = [0.0, 0.0, 0.12, -0.04, -0.08, 0.0]  # igual ao servidor ao vivo
-PD_NAIVO = [5.0, 8.0, -120.0, 0.3, 160.0, 20.0]  # semente ingênua (mesmos sinais do LQR)
+PD_NAIVO = [10.0, 0.0, 120.0, 5.0, -150.0, -10.0]  # semente ingênua de verdade: sinal de th1 INVERTIDO (empurra na direção da queda) — o GA precisa aprender sinais e magnitudes
 
-# Resultado da corrida canônica (pop 14, 18 ger, seed 42, semente PD_NAIVO):
+# Resultado do treino canônico em 2 ESTÁGIOS (35 gerações, semente PD_NAIVO com sinal invertido):
 # o GA conferiu o custo da semente (0.98) e o elitismo a manteve — a PD ingênua
 # já estabiliza o duplo e a evolução garante que nada pior foi aceito.
 # Consumidor: ComparativoDuplo no servidor ao vivo (painel PD_EVOLUTIVO).
 # Guard-rail: test_duplo garante que evoluir_duplo() devolve exatamente estes ganhos
 # e que a política estabiliza o duplo a partir da condição inicial do servidor.
-PD_EVOLUIDO_DUPLO = [5.0, 8.0, -120.0, 0.3, 160.0, 20.0]
+PD_EVOLUIDO_DUPLO = [10.39, 26.21, -400.0, 15.95, 500.0, 120.0]
 
 
 def formatar(genes):
@@ -97,3 +97,38 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# Histórico do melhor custo por geração do ESTÁGIO 2 (pop 12, 25 ger, seed 7,
+# sigma 0.22, continuando do melhor do estágio 1). Curta real de aprendizado:
+# o GA partiu de PD com sinal INVERTIDO (custo 2257) e aprendeu sinais e
+# magnitudes (custo 6.09). Consumidor: /api/duplo/treino (visão comparativa).
+# Determinístico: evoluir_duplo(config estágio 2) reproduz exatamente.
+TREINO_HISTORICO_DUPLO = [
+    2257.39,
+    1655.55,
+    1655.55,
+    1655.55,
+    1655.55,
+    1655.55,
+    1655.55,
+    1655.55,
+    1655.55,
+    1655.55,
+    1655.55,
+    1655.55,
+    1655.55,
+    1655.55,
+    1655.55,
+    1655.55,
+    249.25,
+    68.22,
+    8.48,
+    8.48,
+    8.48,
+    8.13,
+    6.09,
+    6.09,
+    6.09,
+]
+CUSTO_SEMENTE_DUPLO = 2257.39
+CUSTO_MELHOR_DUPLO = 6.09

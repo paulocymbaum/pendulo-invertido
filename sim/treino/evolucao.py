@@ -33,6 +33,31 @@ SEMENTE_CANONICA = {"kp": 60.0, "ki": 3.0, "kd": 14.0, "kx": 0.2, "kdx": 0.4}
 MELHOR_EVOLUIDO = {"kp": 62.89, "ki": 1.37, "kd": 15.04, "kx": 0.05, "kdx": 0.11}
 LIMITES_VETOR = [LIMITES[g] for g in GENES]
 
+# Treino canônico do PID — histórico do melhor custo por geração + custos de referência.
+# Consumidor: /api/treino (visão comparativa). Determinístico: evoluir() reproduz.
+HISTORICO_CANONICO_PID = [
+    11.781734421193242,
+    11.572198927408476,
+    10.675238425723997,
+    10.675238425723997,
+    5.737277626969078,
+    5.737277626969078,
+    1.617708868218199,
+    1.617708868218199,
+    1.617708868218199,
+    1.617708868218199,
+    1.5189798402405583,
+    1.5189798402405583,
+    1.2769466330472712,
+    0.876626038918507,
+    0.876626038918507,
+    0.876626038918507,
+    0.876626038918507,
+    0.8631717258046547,
+]
+CUSTO_SEMENTE_PID = 11.783832465909228
+CUSTO_MELHOR_PID = 0.8631717258046547
+
 
 def formatar(ganhos):
     """Linha legível com os 5 ganhos (para log, HUD e descrição do contrato)."""
