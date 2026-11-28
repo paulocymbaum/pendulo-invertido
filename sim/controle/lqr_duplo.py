@@ -53,3 +53,16 @@ class LqrDuploPolicy:
     def acao(self, estado):
         erro = estado - np.zeros(6)
         return limitar_forca(-float((self.K @ erro).item()))
+
+
+class SemControleDuplo:
+    """Baseline comparativo do duplo: nenhum atuador (o duplo cai)."""
+
+    nome = "SEM_CONTROLE"
+    descricao = "Baseline sem atuação: a queda que os controladores evitam."
+
+    def reset(self):
+        return None
+
+    def acao(self, estado):
+        return 0.0
