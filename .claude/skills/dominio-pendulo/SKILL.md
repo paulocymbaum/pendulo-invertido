@@ -38,8 +38,8 @@ description: >-
   limitada a `f_max`); políticas clássicas (PID, LQR, MPC) e aprendidas (rede neural) são
   intercambiáveis — o experimento não sabe qual está usando.
 - Políticas são PURAS: sem I/O, sem estado global mutável; parâmetros carregados pelo chamador.
-- Lista canônica para comparação: `PID`, `LQR`, `MPC`, `REDE_NEURAL` (enum `TipoPolitica`,
-  nasce no contrato — mantenha os nomes EXATOS, o agente nunca os renomeia).
+- Lista canônica para comparação (enum do contrato): `SEM_CONTROLE`, `PID`, `PID_EVOLUTIVO`
+  (ganhos afinados por GA sem gradiente em `sim/treino/`), `LQR`, `MPC`, `REDE_NEURAL`.
 
 ## Treino (sim/treino/)
 
