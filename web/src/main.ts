@@ -3,6 +3,7 @@
 
 import { desenharPendulo } from './render';
 import { validarTrajetoria, type Trajetoria } from './contrato';
+import { obter } from './util';
 
 const ARQUIVOS = ['pid', 'pid_evolutivo', 'sem_controle'];
 
@@ -11,12 +12,6 @@ interface SidecarTreino {
   custo_semente: number;
   custo_melhor: number;
   historico: number[];
-}
-
-function obter(id: string): HTMLElement {
-  const el = document.getElementById(id);
-  if (!el) throw new Error(`elemento ausente: #${id}`);
-  return el;
 }
 const CORES: Record<string, string> = {
   PID: '#6fc286',
