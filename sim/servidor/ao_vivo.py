@@ -18,12 +18,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
 
-from controle.lqr_duplo import LqrDuploPolicy, SemControleDuplo
+from controle.lqr_duplo import LqrDuploPolicy, SemControleDuplo, ganhos_lqr
 from controle.politicas import PidPolicy
 from fisica.dinamica import DT, limitar_forca, passo_rk4
 from fisica.duplo import DT as DT_DUPLO, passo_rk4 as passo_rk4_duplo
-from treino.evolucao import MELHOR_EVOLUIDO
-from treino.evolucao_duplo import PD_EVOLUIDO_DUPLO
+from treino.evolucao import (
+    CUSTO_MELHOR_PID,
+    CUSTO_SEMENTE_PID,
+    HISTORICO_CANONICO_PID,
+    MELHOR_EVOLUIDO,
+    SEMENTE_CANONICA,
+)
+from treino.evolucao_duplo import PD_EVOLUIDO_DUPLO, PD_NAIVO, TREINO_HISTORICO_DUPLO, avaliar_duplo
 
 PORTA = 8765
 PERTURB_MAX = 2.0  # m/s, saturacao do impulso por comando (poka-yoke)
@@ -141,6 +147,40 @@ class ComparativoDuplo:
             }
 
 
+def treino_json():
+    """Payload de TREINAMENTO para a visão comparativa: curvas do GA e ganhos.
+
+    PID (1 eixo): histórico canônico (18 gerações, semente canônica → melhor evoluído).
+    DUPLO: histórico combinado dos 2 estágios (semente com sinal invertido → melhor) +
+    ganhos de referência (LQR) para a tabela de diferenças.
+    """
+    ganhos_lqr = list(ganhos_lqr_duplo())
+    return {
+        "esquema": "treino",
+        "versao": 1,
+        "pid": {
+            "politica": "PID_EVOLUTIVO",
+            "treino": "GA sem gradiente · 14 ind · 18 ger · semente canônica",
+            "historico": [round(v, 4) for v in HISTORICO_CANONICO_PID],
+            "custo_semente": round(CUSTO_SEMENTE_PID, 4),
+            "custo_melhor": round(CUSTO_MELHOR_PID, 4),
+            "ganhos_semente": dict(SEMENTE_CANONICA),
+            "ganhos_melhor": dict(MELHOR_EVOLUIDO),
+        },
+        "duplo": {
+            "politica": "PD_EVOLUTIVO",
+            "treino": "GA sem gradiente · 2 estágios (10+25 ger) · semente PD com sinal invertido",
+            "historico": [round(v, 4) for v in TREINO_HISTORICO_DUPLO],
+            "custo_semente": round(CUSTO_SEMENTE_DUPLO, 4),
+            "custo_melhor": round(CUSTO_MELHOR_DUPLO, 4),
+            "ganhos_semente": dict(PD_NAIVO),
+            "ganhos_melhor": dict(PD_EVOLUIDO_DUPLO),
+            "lqr_ganhos": ganhos_lqr,
+            "lqr_custo": round(avaliar_duplo(ganhos_lqr), 4),
+        },
+    }
+
+
 class HandlerApi(BaseHTTPRequestHandler):
     """Rotas da API; as simulações vivem nos atributos de classe."""
 
@@ -160,6 +200,8 @@ class HandlerApi(BaseHTTPRequestHandler):
             self._json(200, self.simulacao.estado_json())
         elif self.path == "/api/duplo/estado":
             self._json(200, self.comparativo.estado_json())
+        elif self.path == "/api/treino":
+            self._json(200, treino_json())
         else:
             self._json(404, {"erro": "rota desconhecida"})
 

@@ -3,34 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Pêndulo invertido — comparação de políticas</title>
+    <title>Laboratório — pêndulos invertidos</title>
     <link rel="stylesheet" href="/estilo.css" />
   </head>
   <body>
-    <nav class="navegacao">
-      <a href="/index.html"><b>1 eixo (gravado)</b></a>
-      <a href="/ao-vivo.html">2 eixos (isométrico)</a>
-      <a href="/duplo.html">duplo (ao vivo)</a>
-    </nav>
-    <h1>Controle de pêndulo invertido — comparação lado a lado (mesma seed, mesmo relógio)</h1>
-    <div id="controles">
-      <button id="btn-play">⏸ pausar</button>
-      <button id="btn-restart">↺ reiniciar</button>
-      <label for="velocidade">velocidade</label>
-      <select id="velocidade">
-        <option value="0.25">0,25×</option>
-        <option value="0.5">0,5×</option>
-        <option value="1" selected>1×</option>
-        <option value="2">2×</option>
-        <option value="4">4×</option>
-      </select>
-      <span id="status">carregando trajetórias…</span>
-    </div>
-    <div id="painel" class="painel-grid"></div>
-    <p style="margin-top:16px">
-      <a href="/ao-vivo.html">🧪 Ao vivo: pêndulo de dois eixos — perturbe o eixo X com o mouse</a> ·
-      <a href="/duplo.html">🎯 Ao vivo: pêndulo FORCADO (V — 2 hastes, 1 junta) com LQR</a>
-    </p>
-    <script type="module" src="/src/main.ts"></script>
+    <div id="raiz"></div>
+    <script type="module" src="/src/app/main.tsx"></script>
   </body>
 </html>
