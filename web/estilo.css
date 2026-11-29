@@ -39,3 +39,23 @@ a { color: #6aa9e8; }
 .tabela .numero { text-align: right; font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .tabela .melhor { color: #6fc286; font-weight: 700; }
 .tabela .delta-bom { color: #6fc286; font-weight: 600; }
+
+/* Leituras ao vivo (chips): rótulo pequeno em cima, valor tabular, cor = faixa de segurança. */
+.leitura { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.l-item { background: #1d212c; border: 1px solid #2a2e3a; border-radius: 8px; padding: 4px 10px; display: flex; align-items: baseline; gap: 6px; }
+.l-rotulo { color: #79808d; font-size: 0.68rem; letter-spacing: 0.04em; text-transform: uppercase; }
+.l-valor { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.95rem; font-weight: 600; color: #d7dae0; }
+.l-unidade { color: #79808d; font-size: 0.72rem; }
+.l-valor[data-faixa='estavel'] { color: #6fc286; }
+.l-valor[data-faixa='alerta'] { color: #e8b84b; }
+.l-valor[data-faixa='caiu'] { color: #e0705e; }
+
+/* Badge de conexão/estado. */
+.badge-conexao { display: inline-flex; align-items: center; gap: 6px; background: #232838; border: 1px solid #3a4052; border-radius: 999px; padding: 3px 12px; font-size: 0.82rem; color: #b8bfcc; }
+.badge-conexao .bolinha { width: 8px; height: 8px; border-radius: 50%; }
+.badge-conexao.ok { color: #6fc286; }
+.badge-conexao.ok .bolinha { background: #6fc286; }
+.badge-conexao.alerta { color: #e8b84b; }
+.badge-conexao.alerta .bolinha { background: #e8b84b; }
+.badge-conexao.erro { color: #e0705e; }
+.badge-conexao.erro .bolinha { background: #e0705e; }

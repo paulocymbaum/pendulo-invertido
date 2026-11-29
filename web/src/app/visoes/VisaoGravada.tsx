@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
+import type { JSX } from 'react';
 import { puxarJson } from '../api';
+import { BadgeStatus } from '../componentes/BadgeStatus';
 import { BarraControles } from '../componentes/BarraControles';
 import { GraficoTreinamento } from '../componentes/GraficoTreinamento';
 import { PainelGanhos } from '../componentes/PainelGanhos';
+import { atualizarLeitura, criarLeituraDom } from '../componentes/Leitura';
 import { validarTrajetoria, type Trajetoria } from '../../contrato';
 import { desenharPendulo } from '../../render';
+import { faixaTheta } from '../fmt';
 import type { TreinoPayload } from '../tipos';
 
 const CONFIG = [
@@ -27,7 +31,7 @@ function estadoNoTempo(traj: Trajetoria, t: number): { x: number; theta: number 
 
 interface TelaPainel {
   ctx: CanvasRenderingContext2D;
-  hud: HTMLElement;
+  leitura: HTMLElement;
   cor: string;
 }
 
@@ -47,16 +51,19 @@ function montarCartoes(raiz: HTMLElement, trajetorias: Trajetoria[]): { paineis:
     canvas.height = Math.round(300 * fator);
     canvas.style.width = '640px';
     canvas.style.height = '300px';
-    const hud = document.createElement('div');
-    hud.className = 'hud';
+    const leitura = criarLeituraDom([
+      { chave: 't', rotulo: 't', unidade: 's' },
+      { chave: 'theta', rotulo: 'θ', unidade: '°' },
+      { chave: 'x', rotulo: 'carrinho', unidade: 'm' },
+    ]);
     cartao.appendChild(titulo);
     cartao.appendChild(canvas);
-    cartao.appendChild(hud);
+    cartao.appendChild(leitura);
     raiz.appendChild(cartao);
     const ctx2d = canvas.getContext('2d');
     if (!ctx2d) throw new Error(`sem contexto 2d para ${config.nome}`);
     ctx2d.setTransform(fator, 0, 0, fator, 0, 0);
-    paineis.push({ ctx: ctx2d, hud, cor: config.cor });
+    paineis.push({ ctx: ctx2d, leitura, cor: config.cor });
   });
   return { paineis, duracao: maior };
 }
@@ -70,14 +77,58 @@ function desenharQuadroGravado(
     const painel = paineis[i];
     const estado = estadoNoTempo(trajetorias[i], t);
     desenharPendulo(painel.ctx, { largura: 640, altura: 300 }, estado.x, estado.theta, painel.cor);
-    const graus = ((estado.theta * 180) / Math.PI).toFixed(1);
-    painel.hud.textContent = `t = ${t.toFixed(2)} s · θ = ${graus}° · x = ${estado.x.toFixed(2)} m`;
+    atualizarLeitura(painel.leitura, {
+      t: { valor: t.toFixed(2) },
+      theta: { valor: ((estado.theta * 180) / Math.PI).toFixed(1), faixa: faixaTheta(estado.theta) },
+      x: { valor: estado.x.toFixed(2) },
+    });
   }
+}
+
+/** Controles do playback: imperativos curtos; velocidade como seleção explícita. */
+function ControlesPlayback(props: {
+  aoPlayPause: () => void;
+  aoReiniciar: () => void;
+  aoVelocidade: (valor: number) => void;
+}): JSX.Element {
+  return (
+    <>
+      <button onClick={props.aoPlayPause}>⏸ pausar / ▶ tocar</button>
+      <button onClick={props.aoReiniciar}>↺ desde o início</button>
+      <label htmlFor="velocidade-gravada">velocidade</label>
+      <select
+        id="velocidade-gravada"
+        defaultValue="1"
+        onChange={(evento) => props.aoVelocidade(Number(evento.target.value))}
+      >
+        <option value="0.25">0,25×</option>
+        <option value="0.5">0,5×</option>
+        <option value="1">1×</option>
+        <option value="2">2×</option>
+        <option value="4">4×</option>
+      </select>
+    </>
+  );
+}
+
+/** Rodapé do caso gravado: curva de treino do PID + tabela de ganhos (dados do payload). */
+function SecoesTreinoGravada(props: { treino: TreinoPayload | null }): JSX.Element | null {
+  if (!props.treino) return null;
+  return (
+    <>
+      <section className="cartao ganhos">
+        <h3>Treinamento do PID_EVOLUTIVO (GA sem gradiente — semente canônica)</h3>
+        <GraficoTreinamento titulo="custo do melhor por geração (PID 1 eixo)" historico={props.treino.pid.historico} cor="#6fc286" />
+      </section>
+      <PainelGanhos treino={props.treino} mostrarPid mostrarDuplo={false} />
+    </>
+  );
 }
 
 /** Caso 1 eixo (gravado): 3 trajetórias do contrato, mesma seed, playback com relógio compartilhado. */
 export function VisaoGravada(props: { treino: TreinoPayload | null }) {
-  const [status, setStatus] = useState('carregando trajetórias…');
+  const [conexao, setConexao] = useState<'ok' | 'alerta' | 'erro'>('alerta');
+  const [detalheErro, setDetalheErro] = useState('');
   const [trajetorias, setTrajetorias] = useState<Trajetoria[] | null>(null);
   const raizRef = useRef<HTMLDivElement>(null);
   const paineisRef = useRef<Array<TelaPainel>>([]);
@@ -94,10 +145,14 @@ export function VisaoGravada(props: { treino: TreinoPayload | null }) {
       .then((trajs) => {
         if (!vivo) return;
         setTrajetorias(trajs);
-        setStatus('trajetórias validadas ✓');
+        setConexao('ok');
+        setDetalheErro('');
       })
       .catch((erro) => {
-        if (vivo) setStatus(`erro no contrato: ${(erro as Error).message}`);
+        if (vivo) {
+          setConexao('erro');
+          setDetalheErro((erro as Error).message);
+        }
       });
     return () => {
       vivo = false;
@@ -146,7 +201,15 @@ export function VisaoGravada(props: { treino: TreinoPayload | null }) {
 
   return (
     <section>
-      <BarraControles status={status}>
+      <BarraControles
+        badge={
+          <BadgeStatus
+            estado={conexao}
+            texto={conexao === 'ok' ? 'contrato validado' : conexao === 'alerta' ? 'carregando…' : 'erro no contrato'}
+            title={conexao === 'erro' ? detalheErro : undefined}
+          />
+        }
+      >
         <button ref={playLabelRef} onClick={aoPlayPause}>⏸ pausar</button>
         <button onClick={aoReiniciar}>↺ reiniciar</button>
         <label htmlFor="velocidade-gravada">velocidade</label>
@@ -163,13 +226,7 @@ export function VisaoGravada(props: { treino: TreinoPayload | null }) {
         </select>
       </BarraControles>
       <div ref={raizRef} className="painel-grid" />
-      {props.treino && (
-        <section className="cartao ganhos">
-          <h3>Treinamento do PID_EVOLUTIVO (GA sem gradiente — semente canônica)</h3>
-          <GraficoTreinamento titulo="custo do melhor por geração (PID 1 eixo)" historico={props.treino.pid.historico} cor="#6fc286" />
-        </section>
-      )}
-      {props.treino && <PainelGanhos treino={props.treino} mostrarPid mostrarDuplo={false} />}
+      <SecoesTreinoGravada treino={props.treino} />
     </section>
   );
 }

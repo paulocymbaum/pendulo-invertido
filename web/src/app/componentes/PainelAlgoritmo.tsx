@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { useCanvasHiDPI } from '../hooks/useCanvasHiDPI';
 import { useArrastoImpulso } from '../hooks/useArrastoImpulso';
+import { Leitura, atualizarLeitura } from './Leitura';
+import { faixaDesloc, faixaTheta } from '../fmt';
 import {
   desenharGraficoAvanco,
   desenharPainelDuplo,
@@ -28,11 +30,28 @@ const LARGURA = 320;
 const ALTURA_PENDULO = 230;
 const ALTURA_GRAFICO = 96;
 
-/** Painel de UM algoritmo: pêndulo nítido (HiDPI), gráfico de avanço ao vivo e HUD. */
+const ITENS_LEITURA = [
+  { chave: 't', rotulo: 't', unidade: 's' },
+  { chave: 'th1', rotulo: 'θ1', unidade: '°' },
+  { chave: 'th2', rotulo: 'θ2', unidade: '°' },
+  { chave: 'x', rotulo: 'carrinho', unidade: 'm' },
+];
+
+/** Chips de leitura do painel: ângulos em graus com faixa de segurança, carrinho em m. */
+function atualizarLeituraPainel(raiz: HTMLElement | null, painel: PainelEstado, tempo: number): void {
+  atualizarLeitura(raiz, {
+    t: { valor: tempo.toFixed(1) },
+    th1: { valor: ((painel.th1 * 180) / Math.PI).toFixed(1), faixa: faixaTheta(painel.th1) },
+    th2: { valor: ((painel.th2 * 180) / Math.PI).toFixed(1), faixa: faixaTheta(painel.th2) },
+    x: { valor: painel.x.toFixed(2), faixa: faixaDesloc(painel.x) },
+  });
+}
+
+/** Painel de UM algoritmo: pêndulo nítido (HiDPI), gráfico de avanço ao vivo e leituras em chips. */
 export function PainelAlgoritmo(props: PainelAlgoritmoProps) {
   const [telaPendulo, ctxPendulo] = useCanvasHiDPI(LARGURA, ALTURA_PENDULO);
   const [telaGrafico, ctxGrafico] = useCanvasHiDPI(LARGURA, ALTURA_GRAFICO);
-  const hudRef = useRef<HTMLDivElement>(null);
+  const leituraRef = useRef<HTMLDivElement>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
   const arrastoRef = useArrastoImpulso(telaPendulo, (impulso) => propsRef.current.aoArrastar(impulso));
@@ -55,11 +74,7 @@ export function PainelAlgoritmo(props: PainelAlgoritmoProps) {
       }
       if (ctxPendulo) desenharPainelDuplo(ctxPendulo, LARGURA, ALTURA_PENDULO, estado, atual.cor, cameraRef);
       if (ctxGrafico) desenharGraficoAvanco(ctxGrafico, LARGURA, ALTURA_GRAFICO, amostras);
-      if (hudRef.current && painel) {
-        const g1 = ((painel.th1 * 180) / Math.PI).toFixed(1);
-        const g2 = ((painel.th2 * 180) / Math.PI).toFixed(1);
-        hudRef.current.textContent = `t = ${atual.tempo.current.toFixed(1)} s · θ1 = ${g1}° · θ2 = ${g2}° · x = ${painel.x.toFixed(2)} m`;
-      }
+      if (painel) atualizarLeituraPainel(leituraRef.current, painel, atual.tempo.current);
       requestAnimationFrame(quadro);
     };
     requestAnimationFrame(quadro);
@@ -74,7 +89,9 @@ export function PainelAlgoritmo(props: PainelAlgoritmoProps) {
       <span className="selo">{props.selo}</span>
       <canvas ref={telaPendulo} className="cena pendulo" />
       <canvas ref={telaGrafico} className="grafico" />
-      <div className="hud" ref={hudRef} />
+      <div ref={leituraRef}>
+        <Leitura itens={ITENS_LEITURA} />
+      </div>
     </div>
   );
 }
