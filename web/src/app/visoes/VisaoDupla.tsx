@@ -9,12 +9,11 @@ import type { Amostra, EstadoDuplo, PainelEstado, TreinoPayload } from '../tipos
 const PAINEL_CONFIG = [
   { chave: 'LQR', nome: 'LQR', cor: '#6fc286', selo: 'treino: Riccati (solução direta)' },
   { chave: 'PD_EVOLUTIVO', nome: 'PD_EVOLUTIVO', cor: '#b58ee8', selo: 'treino: GA · 2 estágios · 2257 → 6.09' },
-  { chave: 'SEM_CONTROLE', nome: 'SEM_CONTROLE', cor: '#e0705e', selo: 'baseline — sem controlador' },
 ];
 
 export function VisaoDupla(props: { treino: TreinoPayload | null }) {
   const [status, setStatus] = useState('conectando na API…');
-  const registros = useRef<Record<string, Amostra[]>>({ LQR: [], PD_EVOLUTIVO: [], SEM_CONTROLE: [] });
+  const registros = useRef<Record<string, Amostra[]>>({ LQR: [], PD_EVOLUTIVO: [] });
   const ultimos = useRef<Record<string, PainelEstado | undefined>>({});
   const tempoRef = useRef(0);
 
@@ -31,7 +30,7 @@ export function VisaoDupla(props: { treino: TreinoPayload | null }) {
         ultimos.current[painel.politica] = painel;
       }
       tempoRef.current = dados.t;
-      setStatus('ao vivo · 3 algoritmos · o mesmo impulso para todos');
+      setStatus('ao vivo · 2 algoritmos · o mesmo impulso para ambos');
     };
     const temporizador = setInterval(() => {
       buscar().catch((erro) => {
