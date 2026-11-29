@@ -1,0 +1,340 @@
+# pendulo-invertido
+
+Estudo de **controle de pêndulo invertido** comparando controladores sob a mesma planta, as mesmas
+condições iniciais e as mesmas métricas — com física determinística, experimentos reprodutíveis e um
+frontend que anima os pêndulos lado a lado para comparação visual imediata.
+
+> **Pergunta frequente: onde estão as redes neurais?**
+> **Ainda não há redes neurais neste repositório — e este README não finge o contrário.**
+> O aprendizado de máquina presente hoje é um **algoritmo genético (GA) sem gradiente** que evolui
+> os ganhos de controladores clássicos (PID e PD). Redes neurais e MPC estão **planejados como os
+> próximos competidores** do estudo: o enum do contrato já reserva `REDE_NEURAL` e `MPC`, e a
+> interface `ControlPolicy` foi desenhada para que a rede neural seja apenas mais uma política
+> intercambiável — mesma planta, mesmo episódio, mesma métrica. As seções
+> [Aprendizado de Máquina (ML)](#aprendizado-de-máquina-ml) e
+> [Próximos passos](#próximos-passos) detalham o que existe e o que vem.
+
+## Sumário
+
+1. [Estado atual do estudo](#estado-atual-do-estudo)
+2. [Como rodar](#como-rodar)
+3. [Engenharia de Controle](#engenharia-de-controle)
+4. [Aprendizado de Máquina (ML)](#aprendizado-de-máquina-ml)
+5. [Engenharia de Dados](#engenharia-de-dados)
+6. [Métricas e critérios do estudo](#métricas-e-critérios-do-estudo)
+7. [Resultados atuais](#resultados-atuais)
+8. [Mapa do repositório](#mapa-do-repositório)
+9. [Qualidade e gates](#qualidade-e-gates)
+10. [Próximos passos](#próximos-passos)
+
+## Estado atual do estudo
+
+| Competidor | Tipo | Como chega no controle | Status |
+|---|---|---|---|
+| `SEM_CONTROLE` | referência | sem atuador — o comportamento que os outros evitam | ✅ implementado |
+| `PID` | controle clássico | ganhos canônicos manuais (Kp=60, Ki=3, Kd=14, kx=0.2, kdx=0.4) | ✅ implementado |
+| `PID_EVOLUTIVO` | ML (GA sem gradiente) | os **mesmos 5 ganhos do PID** evoluídos por algoritmo genético | ✅ implementado |
+| `LQR` | controle ótimo clássico | ganho K da equação de Riccati (scipy `solve_continuous_are`), linearização numérica na upright | ✅ implementado (duplo) |
+| `PD_EVOLUTIVO` | ML (GA sem gradiente) | 6 ganhos de feedback linear do pêndulo **duplo** evoluídos por GA, em 2 estágios | ✅ implementado |
+| `MPC` | controle preditivo | otimização com horizonte rolante | ⏳ planejado (enum do contrato já reserva o nome) |
+| `REDE_NEURAL` | ML (rede treinada) | política parametrizada por rede, treinada com gradiente (PyTorch) | ⏳ planejado (enum do contrato já reserva o nome) |
+
+**Resumo honesto:** hoje o estudo compara **controle clássico vs. clássico + evolução de ganhos**.
+O GA é a parte de ML (aprendizado sem gradiente, área de computação evolutiva). A comparação
+**clássico vs. rede neural** — a meta declarada do projeto — é a próxima grande etapa.
+
+## Como rodar
+
+Requisitos: Node 22+, [uv](https://docs.astral.sh/uv/) (Python 3.12), pnpm.
+
+```bash
+# Bootstrap único: setup + gates + testes + sobe API (:8765) e frontend (:5173)
+node dev.mjs
+
+# Parar as instâncias subidas pelo dev.mjs
+node dev.mjs --stop
+
+# Testes por stack
+uv run --directory sim pytest -q        # núcleo Python (29 testes)
+pnpm --dir web test                     # frontend (26 testes vitest)
+
+# Experimentos que (re)geram os artefatos publicados em web/public/
+uv run --directory sim python -m experimentos.comparativo   # trajetórias PID/PID_EVOLUTIVO/SEM_CONTROLE
+uv run --directory sim python -m treino.evolucao            # treino do PID + export da trajetória evoluída
+uv run --directory sim python -m treino.evolucao_duplo      # treino GA do duplo (imprime as constantes)
+uv run --directory sim python -m gravar_treino_duplo        # fases do treino do duplo para a animação
+```
+
+A porta `8765` já ocupada? `node dev.mjs --stop` encerra as instâncias gerenciadas.
+
+## Engenharia de Controle
+
+Tudo que sustenta a física e os controladores vive em `sim/fisica/` e `sim/controle/`, sem I/O de
+disco, rede ou UI — política é função pura: `acao(observacao) → força`.
+
+### A planta: cart-pole e cart-pole duplo
+
+- **Cart-pole simples** (`fisica/dinamica.py`): carrinho de massa `M = 1.0 kg` no trilho + haste de
+  massa `m = 0.1 kg`, comprimento `l = 0.5 m` (centro de massa no meio). Estado
+  `[x, ẋ, θ, θ̇]`, com **θ = 0 na upright** (em pé) — o equilíbrio de interesse é **instável**:
+  solto, a haste cai (`test_derivada_tem_estrutura_fisica` prova o sinal da dinâmica).
+- **Cart-pole duplo** (`fisica/duplo.py`): duas hastes em série, a junta do carrinho **atuada** e a
+  junta intermediária **passiva** (subatuado clássico de Underactuated Robotics). Estado de 6
+  posições `[x, ẋ, θ1, θ̇1, θ2, θ̇2]`; atuador limitado a `F_MAX = 20 N`.
+- **Atuador saturado** (poka-yoke físico): `limitar_forca` garante que nenhuma política — clássica
+  ou evoluída — peça mais força do que o "motor" entrega (`±10 N` no simples, `±20 N` no duplo).
+- **Validação por energia**: o duplo é validado pela **conservação de energia mecânica** sem força
+  (`test_energia_conservada_sem_forca`): se `M(q)`, Coriolis `c(q, q̇)` e gravidade `g(q)` tivessem
+  qualquer termo errado, a energia derivaria. A matriz de massa sai **exata** do caráter quadrático
+  de `T(q, u)` e Coriolis por diferenças finitas — elimina erros de derivação manual.
+
+### Integração determinística
+
+- **Runge-Kutta 4** com `dt = 0.02 s` (50 Hz). Determinismo é requisito do estudo: mesma entrada →
+  mesma trajetória bit a bit (`test_determinismo_*` nas duas dinâmicas). Reprodutibilidade começa
+  no integrador, não no export.
+
+### Os controladores
+
+| Política | Arquivo | Como funciona |
+|---|---|---|
+| `SemControlePolicy` / `SemControleDuplo` | `controle/politicas.py`, `controle/lqr_duplo.py` | força sempre 0 — baseline da queda |
+| `PidPolicy` | `controle/politicas.py` | **PID em cascata**: malha externa de posição gera referência de inclinação `θ_ref` (saturada em ±0.35 rad); malha interna de PID rastreia a referência |
+| `LqrDuploPolicy` | `controle/lqr_duplo.py` | **LQR**: `u = −K·estado`; `A` e `B` saem do **jacobiano numérico** da própria EOM não-linear na upright (consistência por construção com a física) e `K` da equação algébrica de Riccati contínua |
+| `PD_EVOLUTIVO` | `treino/evolucao_duplo.py` | mesma forma fechada `u = −K·estado`, com `K` **evoluído por GA** (ver seção ML) |
+
+**Anti-windup do PID** (`politicas.py`): em queda longa o erro é grande por muito tempo e o termo
+integral acumularia sem limite (windup), contaminando a recuperação e o custo do treino. O integral
+é **saturado em ±F_MAX/Ki** — a contribuição `Ki·I` nunca excede o próprio atuador. Alternativas
+(clamping condicional e back-calculation de Åström) foram implementadas e descartadas por sondagem:
+o clamping deixava residual fora do critério do estudo e o back-calculation guardava o integral na
+fronteira e desestabilizava a recuperação pós-queda. O mecanismo escolhido é guardado por teste
+(`test_pid_antwindup_integral_limitado_ao_atuador`).
+
+### Interface única: `ControlPolicy`
+
+```python
+class ControlPolicy(ABC):
+    nome = "BASE"
+    @abstractmethod
+    def reset(self): ...                 # zera estado interno (início de episódio)
+    @abstractmethod
+    def acao(self, estado): ...          # observação → força (N)
+```
+
+Todo competidor — do PID manual a uma futura `REDE_NEURAL` — implementa esta interface e roda no
+mesmo `rodar_episodio`. A troca de política não muda uma linha de física ou de experimento.
+
+## Aprendizado de Máquina (ML)
+
+### O que há hoje: aprendizado evolutivo sem gradiente
+
+O GA (`treino/genetico.py`, implementação **única** — exigida por gate de duplicação) é uma busca
+de caixa-preta: não existe gradiente, derivada, rede ou backprop. O **custo do episódio é a função
+fitness** (menor é melhor) e cada indivíduo é um **vetor de ganhos de controlador**.
+
+Operadores clássicos, todos determinísticos por seed:
+
+| Operador | Implementação | Conceito |
+|---|---|---|
+| população inicial | semente de referência + indivíduos `uniform(lo, hi)` | o ponto de partida do estudo entra na população |
+| seleção | **torneio** de 3 sem reposição | pressão seletiva sem elitismo global |
+| cruzamento | **uniforme** (50% por gene) | mistura de pais |
+| mutação | **gaussiana** por gene, σ proporcional à faixa | exploração local proporcional à escala de cada gene |
+| sobrevivência | **elitismo** (2 melhores copiados) | o melhor custo por geração nunca piora — monótono |
+
+Dois guard-rails de ML honesto vieram do code review e viraram lei do treino:
+
+1. **Limites honestos de genes** (`LIMITES_DUPLO`): o treino original tinha 3 dos 6 genes
+   saturados nos limites da caixa de busca (kθ1=−400, kθ2=500, kθ2d=120) — o ótimo real estava
+   fora da caixa e o comparativo GA×LQR ficava **viciado contra o GA**. Os tetos foram
+   recalibrados usando o ganho do LQR como régua (±1000/±2500/±600) e o teste
+   `test_pd_evoluido_nao_satura_nos_limites` garante que nenhum gene volta a colar na borda.
+2. **Custo multi-episódio** (`treino/evolucao.py`): otimizar só a perturbação estática (0.2 rad)
+   evolui ganhos "frouxos" que não recuperam o impulso de 1.5 m/s que a visão ao vivo aplica —
+   regressão observada e corrigida. O fitness é a **média de dois episódios**: estática + impulso
+   (a condição real de uso). Distribuição de condições iniciais no fitness = robustez.
+
+### Os dois treinos canônicos
+
+**PID (1 eixo)** — `treino/evolucao.py`: semente = ganhos canônicos manuais; genes = os 5 ganhos;
+`pop 14, 18 gerações, seed 42`. Resultado registrado como constante `MELHOR_EVOLUIDO` com
+**guard-rail**: o teste re-executa o GA e exige os mesmos ganhos (`test_melhor_evoluido_…`). Custo
+**26.08 → 1.47**.
+
+**Duplo (2 estágios)** — `treino/evolucao_duplo.py`: semente = PD **com sinal de kθ1 invertido**
+(deliberadamente ruim: o GA precisa aprender sinais e magnitudes, custo 14547.92).
+Estágio 1 (pop 10, 10 gerações, seed 42) → melhor com custo 23.85; **o melhor do estágio 1 semeia o
+estágio 2** (pop 12, 25 gerações, seed 7, σ=0.088 escolhido por sondagem — melhor custo sem gene
+saturado) → custo final **7.56**. O `gravar_treino_duplo.py` re-simula os 3 marcos (semente,
+estágio 1, estágio 2) para a animação "como o GA aprendeu".
+
+### O que NÃO é ML aqui (para não inflar o estudo)
+
+- **LQR** é controle ótimo **analítico**: a equação de Riccati tem solução direta — não há treino.
+- **Anti-windup, saturações e poka-yokes** são engenharia de controle, não aprendizado.
+- **PyTorch ainda não está no projeto** (`sim/pyproject.toml` hoje: NumPy + SciPy). A camada
+  "Treino de redes" do motor de qualidade já prevê a stack, mas o código ainda não existe.
+
+### Onde as redes neurais entram (plano)
+
+1. Nova política `RedeNeuralPolicy(ControlPolicy)` em `sim/controle/` — rede pequena (MLP) que
+   recebe a observação `[x, ẋ, θ, θ̇]` e devolve a força; pesos carregados de checkpoint.
+2. Treino em `sim/treino/` com PyTorch (supervisão de política especialista ou RL), com as MESMAS
+   seeds e o MESMO custo multi-episódio do GA — comparação justa.
+3. `REDE_NEURAL` já está no enum `meta.politica` do contrato v1 — nenhuma quebra de contrato será
+   necessária para publicar a trajetória dela.
+
+## Engenharia de Dados
+
+O produto de dados deste estudo é o **pipeline determinístico núcleo → JSON → frontend**:
+
+### Contrato versionado núcleo ↔ web
+
+- `contracts/trajetoria.schema.json` (JSON Schema draft-07, **versão 1**): `schema`, `versao`,
+  `meta {politica, seed, dt, integrador, descricao}` e `passos[{t, x, theta, forca}]` — com enum
+  fechado de políticas (`SEM_CONTROLE`, `PID`, `PID_EVOLUTIVO`, `LQR`, `MPC`, `REDE_NEURAL`) e
+  `additionalProperties: false`. Evolução **aditiva** (campo novo = minor); remover campo ou mudar
+  unidade é breaking e exige nova versão.
+- O frontend **valida cada JSON antes de animar** (`web/src/contrato.ts`): dado fora do contrato
+  gera mensagem clara na barra de status — "nunca animação silenciosamente errada". A regra
+  `webSemFisica` (gate) proíbe o frontend de implementar física: ele consome e valida o contrato.
+- Os formatos dos experimentos ao vivo (`estado_ao_vivo`, `estado_duplo_comparativo`,
+  `trajetoria_duplo_gravada`, `treino`) são informais por enquanto — padronizá-los com schemas é
+  pendência documentada.
+
+### Reprodutibilidade como dado
+
+- Cada trajetória exportada carrega no `meta`: **seed, dt, integrador e versão do contrato**.
+  As políticas atuais são determinísticas (a seed é metadado de reprodutibilidade e compatibilidade
+  com métodos estocásticos futuros).
+- Os números publicados no estudo são **constantes com guard-rail**: `MELHOR_EVOLUIDO`,
+  `PD_EVOLUIDO_DUPLO`, `ESTAGIO1_EVOLUIDO_DUPLO`, `HISTORICO_CANONICO_PID`, `TREINO_HISTORICO_DUPLO`
+  e os custos de referência são re-executados pelos testes — se alguém mudar física, integrador ou
+  fitness sem re-treinar, o teste quebra.
+- Re-gravar os artefatos é um comando por script (seção Como rodar); `web/public/` é servido como
+  estático pelo Vite — **sem backend para o modo gravado**.
+
+### API ao vivo (streaming de estado)
+
+- `sim/servidor/ao_vivo.py` (stdlib only, `ThreadingHTTPServer` na porta 8765): dois relógios de
+  parede independentes (2 eixos desacoplados + comparativo do duplo), **mesmo esquema de deadline
+  com catch-up limitado** para o `t` acompanhar o tempo real, e `try/except` por passo — uma
+  exceção numérica registra e segue, nunca congela a simulação em silêncio.
+- Estado compartilhado sob `threading.Lock`; snapshots arredondados (4 casas) para payload leve;
+  `/api/treino` em **cache por processo** (payload determinístico — não recomputa 400 passos de
+  RK4 com diferenças finitas a cada GET).
+- Endpoints: `GET /api/estado`, `GET /api/duplo/estado`, `GET /api/treino`;
+  `POST /api/perturbacao`, `/api/reiniciar`, `/api/duplo/perturbacao`, `/api/duplo/reiniciar`.
+- No frontend, o polling é **serializado** (`usePollEstado`): se a resposta anterior não chegou,
+  a próxima não dispara — resposta antiga nunca sobrescreve estado novo.
+
+### Precisão e formatação
+
+- Export arredonda para 4–6 casas (payload compacto, erro de arredondamento ≪ erro de integração);
+  formatação pt-BR no cliente (`fmt` com vírgula decimal, guard para NaN/∞).
+- Frontend nítido em telas HiDPI (resolução interna = CSS × fator do `devicePixelRatio`).
+
+## Métricas e critérios do estudo
+
+O **custo do episódio** (menor é melhor) agrega quatro termos:
+
+| Termo | Peso | O que mede |
+|---|---|---|
+| `100 × \|θ\|` final | alto | erro angular no fim do horizonte |
+| `10 × \|θ\|` médio | médio | erro angular acumulado |
+| `\|força\|` médio | médio | **esforço de controle** (energia do atuador) |
+| `5 × \|x\|` final | baixo | deslocamento residual do carrinho |
+| `+50` se queda | penalidade | `\|θ\| > 1 rad` em qualquer instante |
+
+Critérios de aceitação usados nos testes: no comparativo gravado, `|θ| < 0.05 rad` em 5 s; na visão
+ao vivo, recuperação de impulso de 1.5 m/s com `|θ| < 0.15 rad` e carrinho contido.
+
+## Resultados atuais
+
+Condições: física determinística, mesmos episódios para todos, horizonte 5 s (1 eixo) e 8 s (duplo).
+
+**PID (1 eixo)** — treino multi-episódio com anti-windup, 18 gerações:
+
+| Controlador | Custo do episódio (menor é melhor) |
+|---|---|
+| semente canônica (manual) | 26.08 |
+| **PID_EVOLUTIVO (GA)** | **1.47** |
+
+Critérios do melhor evoluído: θ final estático 0.002 rad · θ após queda longa sem reset 0.014 rad ·
+θ após impulso de 1.5 m/s 0.003 rad.
+
+**Duplo (2 hastes)** — GA em 2 estágios partindo de PD com sinal invertido:
+
+| Fase | Gerações | Custo | Esforço médio |
+|---|---|---|---|
+| antes (semente invertida) | 0 | 14547.92 | 19.66 N |
+| estágio 1 | 1–10 | 23.85 | 17.73 N (quase saturado) |
+| **estágio 2 (final)** | 11–35 | **7.56** | **2.11 N** |
+
+O estágio 2 parte do melhor do estágio 1 e o refinamento aparece claramente no **esforço**: mesma
+haste em pé, **8× menos atuador**. Nenhum gene do resultado final está colado no limite da caixa de
+busca (testado) e o LQR do duplo — que não treina — continua disponível como régua analítica no
+painel comparativo.
+
+## Mapa do repositório
+
+```text
+sim/                          Núcleo Python (NumPy + SciPy), imports absolutos por pacote
+  fisica/dinamica.py          EOM do cart-pole + RK4 + saturação do atuador
+  fisica/duplo.py             EOM do duplo (M/c/g por construção) + energia (validação)
+  controle/politicas.py       ControlPolicy + PID cascata com anti-windup + SEM_CONTROLE
+  controle/lqr_duplo.py       Linearização numérica + Riccati + políticas do duplo
+  treino/genetico.py          GA genérico único (torneio/uniforme/gaussiana/elitismo)
+  treino/evolucao.py          GA do PID + constantes canônicas com guard-rail
+  treino/evolucao_duplo.py    GA do duplo (2 estágios) + limites calibrados
+  experimentos/comparativo.py Episódio padrão + export do contrato
+  servidor/ao_vivo.py         API local (threads, deadline, cache do /api/treino)
+  gravar_treino_duplo.py      Fases reais do treino para a animação
+  testes/                     pytest: física (energia/determinismo), políticas, GA, servidor
+contracts/
+  trajetoria.schema.json      Contrato v1 núcleo → web (JSON Schema draft-07)
+web/                          Frontend React 19 + Vite + Canvas 2D (sem libs de gráfico)
+  src/contrato.ts             Validação do contrato no cliente (mensagem clara no erro)
+  src/app/visoes/             4 visões: gravado · 2 eixos · duplo ao vivo · treino
+  src/app/componentes/        Resumo (colunas), PainelGanhos (tabelas), Leitura (chips),
+                              BadgeStatus, GraficoBarras, GraficoTreinamento
+  src/app/hooks/              usePollEstado (poll serializado), useCanvasHiDPI, useArrastoImpulso
+  src/contrato.test.ts        Testes do contrato (aceita o correto, rejeita o quebrado)
+  public/trajetorias/         Artefatos do contrato consumidos pela visão gravada
+  public/trajetorias-duplo/   Fases do treino do duplo (animação)
+quality/                      Motor de gates determinístico (tamanho, complexidade, duplicação…)
+dev.mjs                       Bootstrap único (setup + gates + testes + instâncias)
+docs/                         ARQUITETURA · GLOSSARIO · VISAO · harness
+```
+
+## Qualidade e gates
+
+Motor determinístico (`node quality/run.mjs`) com níveis **rápido** (a cada edição, via hook),
+**rotina** (ao concluir) e **completo** (risco alto). Gates medem tamanho de arquivo/função,
+complexidade ciclomática e Halstead, duplicação estrutural, fronteiras de arquitetura (o frontend
+não implementa física; `sim/fisica` sem ML; `sim/controle` sem I/O), supressões de lint e mais.
+Mensagem do motor, dos hooks e dos testes em pt-BR. Nunca contorne um gate com supressão —
+conserte a causa.
+
+## Próximos passos
+
+1. **REDE_NEURAL (a meta do projeto)**: `RedeNeuralPolicy(ControlPolicy)` + treino PyTorch com as
+   mesmas seeds e o mesmo custo multi-episódio — a rede entra como mais uma linha da tabela.
+2. **MPC**: controlador preditivo com horizonte rolante sobre a EOM não-linear.
+3. **Schemas para os formatos informais** (estado ao vivo, duplo, treino) — hoje só `trajetoria`
+   tem JSON Schema.
+4. **Métricas do glossário ainda não instrumentadas**: tempo de assentamento, overshoot e RMS de θ
+   como colunas próprias do comparativo.
+5. **Swing-up**: energizar o pêndulo de θ=π até a vizinhança da upright antes de entregar para o
+   estabilizador.
+
+---
+
+Licença e uso: repositório de estudo pessoal, sem produção, sem PII e sem segredos (regra do
+projeto). Convenções de termos em `docs/GLOSSARIO.md`; visão completa em `docs/VISAO.md`;
+arquitetura em `docs/ARQUITETURA.md`.
+
+
+
+
