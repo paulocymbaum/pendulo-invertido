@@ -51,8 +51,8 @@ def test_recompensa_premia_as_duas_hastes_em_pe():
 
 def test_dqn_duplo_curto_e_deterministico_por_seed():
     """Mesma seed → mesmos pesos e mesmo histórico (padrão determinístico do estudo)."""
-    pesos_a, historico_a, _, _ = treinar(seed=7, episodios=4)
-    pesos_b, historico_b, _, _ = treinar(seed=7, episodios=4)
+    pesos_a, historico_a, _, _, _ = treinar(seed=7, episodios=4)
+    pesos_b, historico_b, _, _, _ = treinar(seed=7, episodios=4)
     assert historico_a == historico_b
     for chave in pesos_a:
         assert np.array_equal(pesos_a[chave], pesos_b[chave])
@@ -122,8 +122,8 @@ def test_episodio_termina_se_alguma_haste_passa_de_pi():
 
 def test_treino_duplo_curto_e_deterministico_com_config():
     """Config de episódios menor também é determinístico (mesma seed → mesmos pesos)."""
-    pesos_a, historico_a, _, _ = treinar(seed=3, episodios=6)
-    pesos_b, historico_b, _, _ = treinar(seed=3, episodios=6)
+    pesos_a, historico_a, _, _, _ = treinar(seed=3, episodios=6)
+    pesos_b, historico_b, _, _, _ = treinar(seed=3, episodios=6)
     assert historico_a == historico_b
     for chave in pesos_a:
         assert np.array_equal(pesos_a[chave], pesos_b[chave])

@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
-/** Barra de controles padrão: ações à esquerda, badge/status à direita. */
-export function BarraControles(props: { badge?: ReactNode; status?: string; children?: ReactNode }) {
+/** Barra de controles padrão: ações à esquerda, badge de conexão à direita. */
+export function BarraControles(props: { badge?: ReactNode; children?: ReactNode }) {
   return (
     <div className="controles">
       {props.children}
       {props.badge}
-      {props.status && <span className="status">{props.status}</span>}
     </div>
   );
 }

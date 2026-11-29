@@ -84,6 +84,17 @@ def _corte_na_queda(estado):
     return abs(float(estado[2])) > np.pi
 
 
+def esta_estavel(q_online):
+    """Estabilidade do 1 eixo a partir da PERPENDICULAR — o MESMO critério do guard-rail
+    do produto: sem tornado (|θ| nunca passa de 2π) e termina em pé (|θ| final < 0.25)."""
+    return dqn_base.sem_queda_e_em_pe(
+        RedeNeuralPolicy(q_online).acao,
+        (ESTADO0_PERPENDICULAR, PASSOS_EPISODIO, lambda estado, forca: passo_rk4(estado, forca, DT)),
+        lambda estado: abs(float(estado[2])) > 2 * np.pi,
+        lambda estado: abs(float(estado[2])) < 0.25,
+    )
+
+
 CONFIG_DQN = {
     "tam_entrada": 4,
     "escalas": ESCALAS_1_EIXO,
@@ -101,16 +112,33 @@ CONFIG_DQN = {
     "tam_batch": TAM_BATCH_REPLAY,
     "passos_replay_por_episodio": PASSOS_REPLAY_POR_EPISODIO,
     "sync_alvo": SYNC_ALVO_A_CADA,
+    "estavel_fn": esta_estavel,
+    "paciencia_estabilidade": 10,
 }
 
 
-def treinar(seed=7, episodios=EPISODIOS, verboso=False):
-    """Roda o DQN e devolve (melhor_pesos, historico, custo_do_melhor, custo_inicial).
+def treinar(seed=7, episodios=EPISODIOS, verboso=False, estavel_fn=None, paciencia_estabilidade=None):
+    """Roda o DQN ATÉ A ESTABILIDADE (ou o orçamento) e devolve
+    (melhor_pesos, historico, custo_do_melhor, custo_inicial, parou_por_estabilidade).
 
     A política gulosa do DQN OSCILA entre episódios; o estudo publica o
     CHECKPOINT DO MELHOR custo na perpendicular, não o último — cópia completa,
     determinística pela seed (a mecânica genérica está em `treino.dqn_base`).
+    `estavel_fn`/`paciencia_estabilidade` sobrepõem o critério de estabilidade do
+    CONFIG_DQN (default: critério do estudo na perpendicular, paciência 10).
     """
+    config = dict(CONFIG_DQN)
+    if estavel_fn is not None:
+        config["estavel_fn"] = estavel_fn
+    if paciencia_estabilidade is not None:
+        config["paciencia_estabilidade"] = paciencia_estabilidade
+    return dqn_base.treinar_dqn(
+        config,
+        seed=seed,
+        episodios=episodios,
+        custo_fn=custo_perpendicular,
+        verboso=verboso,
+    )
     return dqn_base.treinar_dqn(
         CONFIG_DQN,
         seed=seed,
@@ -171,11 +199,12 @@ def exportar(pesos, historico):
 
 def main():
     """Treino canônico: imprime as constantes para re-registro no módulo."""
-    pesos, historico, custo_melhor, custo_inicial = treinar(verboso=True)
+    pesos, historico, custo_melhor, custo_inicial, parou_por_estabilidade = treinar(verboso=True)
     print("CUSTO_INICIAL_REFORCO =", round(custo_inicial, 4))
     print("CUSTO_MELHOR_REFORCO =", round(custo_melhor, 4))
     print("HISTORICO_REFORCO =", historico)
     print("PESOS_REDE =", {chave: np.round(valor, 8).tolist() for chave, valor in pesos.items()})
+    print("PAROU_POR_ESTABILIDADE =", parou_por_estabilidade)
 
 
 if __name__ == "__main__":

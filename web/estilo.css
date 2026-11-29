@@ -15,7 +15,7 @@ canvas { width: 100%; border-radius: 6px; background: #14161d; display: block; }
 .controles, #controles { display: flex; gap: 8px; align-items: center; margin: 16px 0; }
 button, select { background: #232838; color: #d7dae0; border: 1px solid #3a4052; border-radius: 6px; padding: 6px 14px; cursor: pointer; font-size: 0.9rem; }
 button:hover { background: #2c3247; }
-#status, .status { color: #e8b84b; font-size: 0.9rem; }
+#status { color: #e8b84b; font-size: 0.9rem; }
 a { color: #6aa9e8; }
 .legenda-queda { color: #e0705e; }
 .legenda-estavel { color: #6fc286; }

@@ -186,6 +186,13 @@ vale (só lineariza perto da upright) — é exatamente onde a rede neural entra
 - **Checkpoint do melhor**: a política gulosa oscila entre episódios; o estudo publica o
   **checkpoint de menor custo** na perpendicular (`treino/pesos_rede_canonica.json`, JSON
   versionado com seed e histórico), não o último.
+- **Treina até a estabilidade**: o treino termina quando o checkpoint do melhor **estagna**
+  (sem melhora de custo por `paciencia_estabilidade` iterações) **e** a política publicada
+  cumpre o critério de estabilidade do guard-rail (termina em pé, sem tornado) —
+  `treino/dqn_base.py` (`_convergiu`), guardado por teste. O orçamento de episódios é só o
+  teto. Nos canônicos atuais o mecanismo registra `parou_por_estabilidade: false` nos dois
+  checkpoints: o 1 eixo segue refinando o melhor até o fim do orçamento, e o duplo ainda não
+  estabiliza (experimento aberto).
 - **Resultado**: custo na perpendicular **2095 → 112** (18×); θ final **0.12 rad**, sem tornado
   (|θ| < 2π). Guard-rails: recuperação da perpendicular testada + determinismo do treino.
 - **Honestidade comparativa**: a REDE_NEURAL resolve um regime que os clássicos do estudo não

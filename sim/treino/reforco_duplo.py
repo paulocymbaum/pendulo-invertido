@@ -20,6 +20,7 @@ import numpy as np
 from controle.rede import ESCALAS_DUPLO, RedeNeuralDuploPolicy
 from fisica.duplo import DT, F_MAX, passo_rk4
 from treino import dqn_base
+from treino import dqn_base
 from treino.dqn_base import (
     carregar_checkpoint,
     custo_na_perpendicular,
@@ -71,6 +72,19 @@ def _corte_na_queda(estado):
     return abs(float(estado[2])) > np.pi or abs(float(estado[4])) > np.pi
 
 
+def esta_estavel(q_online):
+    """Estabilidade do duplo a partir das PERPENDICULARES — critério do estudo mais
+    exigente: sem tornado (|θ| nunca passa de 2π em nenhuma haste) e ambas terminam
+    em pé (|θ| < 0.25 rad). O checkpoint publicado ainda NÃO cumpre (queda evitada
+    sem segurar) — por isso o treino do duplo roda o orçamento inteiro."""
+    return dqn_base.sem_queda_e_em_pe(
+        RedeNeuralDuploPolicy(q_online).acao,
+        (ESTADO0_PERPENDICULAR, PASSOS_EPISODIO, lambda estado, forca: passo_rk4(estado, forca, DT)),
+        lambda estado: abs(float(estado[2])) > 2 * np.pi or abs(float(estado[4])) > 2 * np.pi,
+        lambda estado: abs(float(estado[2])) < 0.25 and abs(float(estado[4])) < 0.25,
+    )
+
+
 CONFIG_DQN_DUPLO = {
     "tam_entrada": 6,
     "escalas": ESCALAS_DUPLO,
@@ -88,16 +102,32 @@ CONFIG_DQN_DUPLO = {
     "tam_batch": TAM_BATCH_REPLAY_DUPLO,
     "passos_replay_por_episodio": PASSOS_REPLAY_POR_EPISODIO,
     "sync_alvo": SYNC_ALVO_A_CADA,
+    "estavel_fn": esta_estavel,
+    "paciencia_estabilidade": 10,
 }
 
 
-def treinar(seed=7, episodios=EPISODIOS, verboso=False):
-    """Roda o DQN do duplo e devolve (melhor_pesos, historico, custo_do_melhor, custo_inicial).
+def treinar(seed=7, episodios=EPISODIOS, verboso=False, estavel_fn=None, paciencia_estabilidade=None):
+    """Roda o DQN do duplo ATÉ A ESTABILIDADE (ou o orçamento) e devolve
+    (melhor_pesos, historico, custo_do_melhor, custo_inicial, parou_por_estabilidade).
 
     Checkpoint do MELHOR custo na perpendicular (a política gulosa oscila entre
     episódios) — cópia completa, determinística pela seed (a mecânica genérica
-    está em `treino.dqn_base`).
+    está em `treino.dqn_base`). `estavel_fn`/`paciencia_estabilidade` sobrepõem o
+    critério de estabilidade do CONFIG_DQN_DUPLO.
     """
+    config = dict(CONFIG_DQN_DUPLO)
+    if estavel_fn is not None:
+        config["estavel_fn"] = estavel_fn
+    if paciencia_estabilidade is not None:
+        config["paciencia_estabilidade"] = paciencia_estabilidade
+    return dqn_base.treinar_dqn(
+        config,
+        seed=seed,
+        episodios=episodios,
+        custo_fn=custo_perpendicular_duplo,
+        verboso=verboso,
+    )
     return dqn_base.treinar_dqn(
         CONFIG_DQN_DUPLO,
         seed=seed,
@@ -181,7 +211,7 @@ def main():
     O CHECKPOINT é gravado ANTES do export — nunca perder os pesos do melhor
     por um erro na exportação da fase.
     """
-    pesos, historico, custo_melhor, custo_inicial = treinar(verboso=True)
+    pesos, historico, custo_melhor, custo_inicial, parou_por_estabilidade = treinar(verboso=True)
     checkpoint = {
         "esquema": "pesos_rede_duplo_canonica",
         "versao": 1,
@@ -191,6 +221,7 @@ def main():
         "custo_inicial": custo_inicial,
         "custo_melhor": custo_melhor,
         "historico": historico,
+        "parou_por_estabilidade": parou_por_estabilidade,
         "pesos": {chave: np.asarray(valor).tolist() for chave, valor in pesos.items()},
     }
     ARQUIVO_CHECKPOINT.write_text(json.dumps(checkpoint, separators=(",", ":")), encoding="utf-8")
@@ -198,6 +229,7 @@ def main():
     print("CUSTO_INICIAL_REFORCO_DUPLO =", round(custo_inicial, 4))
     print("CUSTO_MELHOR_REFORCO_DUPLO =", round(custo_melhor, 4))
     print("HISTORICO_REFORCO_DUPLO =", historico)
+    print("PAROU_POR_ESTABILIDADE_DUPLO =", parou_por_estabilidade)
     print("CHECKPOINT_DUPLO =", ARQUIVO_CHECKPOINT)
     print("FASE_REDE_NEURAL_DUPLO =", destino)
 

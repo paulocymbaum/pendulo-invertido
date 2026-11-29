@@ -6,8 +6,10 @@ import pytest
 from controle.rede import ACOES_DISCRETAS, RedeNeuralPolicy, init_pesos
 from fisica.dinamica import DT, F_MAX, passo_rk4
 from treino.reforco import (
+    EPISODIOS,
     ESTADO0_PERPENDICULAR,
     custos_canonicos,
+    esta_estavel,
     pesos_canonicos,
     recompensa,
     treinar,
@@ -50,8 +52,8 @@ def test_recompensa_premia_segurar_em_pe():
 
 def test_dqn_curto_e_deterministico_por_seed():
     """Mesma seed → mesmos pesos e mesmo histórico (padrão determinístico do estudo)."""
-    pesos_a, historico_a, _, _ = treinar(seed=7, episodios=5)
-    pesos_b, historico_b, _, _ = treinar(seed=7, episodios=5)
+    pesos_a, historico_a, _, _, _ = treinar(seed=7, episodios=5)
+    pesos_b, historico_b, _, _, _ = treinar(seed=7, episodios=5)
     assert historico_a == historico_b
     for chave in pesos_a:
         assert np.array_equal(pesos_a[chave], pesos_b[chave])
@@ -65,9 +67,29 @@ def test_dqn_curto_muda_os_pesos_do_replay():
     """
     rng = np.random.default_rng(7)
     iniciais = init_pesos(rng)
-    finais, _, _, _ = treinar(seed=7, episodios=40)
+    finais, _, _, _, _ = treinar(seed=7, episodios=40)
     mudou = any(not np.array_equal(iniciais[chave], finais[chave]) for chave in iniciais)
     assert mudou
+
+
+def test_dqn_para_por_estabilidade_com_paciencia():
+    """MECANISMO de parada: estavel_fn sempre True + paciência 1 → termina na primeira
+    iteração sem melhora do melhor, muito antes do orçamento (treina ATÉ A
+    ESTABILIDADE, não até o orçamento)."""
+    _, historico, _, _, parou = treinar(
+        seed=7,
+        episodios=EPISODIOS,
+        estavel_fn=lambda q: True,
+        paciencia_estabilidade=1,
+    )
+    assert parou
+    assert len(historico) < 50
+
+
+def test_esta_estavel_reconhece_o_checkpoint_canonico():
+    """O critério de estabilidade REAL (sem tornado + em pé) reconhece a rede publicada —
+    é o mesmo critério do guard-rail do produto, avaliado pelo mecanismo de parada."""
+    assert esta_estavel(pesos_canonicos()) is True
 
 
 def test_config_invalida_reprova_com_erro_claro():

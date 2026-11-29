@@ -14,7 +14,14 @@ import numpy as np
 
 from controle.rede import ACOES_DISCRETAS, gradiente_q, init_pesos, q_valores
 
-TAM_BATCH_REPLAY_PADRAO = 64
+
+def _atualizar_melhor(custo, historico, q_online, melhor, melhor_custo):
+    """Registra o custo no histórico; devolve (melhor_custo, melhorou). Atualiza o checkpoint do melhor em `melhor`."""
+    historico.append(round(custo, 4))
+    if melhor_custo is not None and custo >= melhor_custo:
+        return melhor_custo, False
+    copiar_para_alvo(q_online, melhor)
+    return custo, True
 
 
 def carregar_checkpoint(caminho):
@@ -168,24 +175,59 @@ def iteracao_dqn(fase, q_online, q_alvo, buffer, rng, config):
     return len(transicoes)
 
 
+def _convergiu(estavel_fn, paciencia, melhor, estaveis_consecutivos):
+    """True quando o melhor estagna por `paciencia` iterações E a política publicada cumpre estavel_fn."""
+    if estavel_fn is None or estaveis_consecutivos < paciencia:
+        return False
+    return bool(estavel_fn(melhor))
+
+
+def _init_tres_redes(rng, tam_entrada):
+    """Devolve (q_online, q_alvo, melhor) com q_alvo/melhor como cópia de q_online."""
+    q_online = init_pesos(rng, tam_entrada=tam_entrada)
+    q_alvo = init_pesos(rng, tam_entrada=tam_entrada)
+    copiar_para_alvo(q_online, q_alvo)
+    melhor = init_pesos(rng, tam_entrada=tam_entrada)
+    copiar_para_alvo(q_online, melhor)
+    return q_online, q_alvo, melhor
+
+
+def sem_queda_e_em_pe(acao_fn, episodio, queda_fn, ok_fn):
+    """Avalia estabilidade no formato do estudo: True se a política (acao_fn) segura o
+    episódio SEM disparar queda_fn e ok_fn(estado_final) no fim.
+
+    `episodio` = (estado0, passos, passo_fn) — o cenário de avaliação.
+    """
+    estado0, passos, passo_fn = episodio
+    estado, _, _, caiu = rodar_metricas_perpendicular(acao_fn, estado0, passos, passo_fn, lambda e: [0.0], queda_fn)
+    return (not caiu) and ok_fn(estado)
+
+
 def treinar_dqn(config, seed, episodios, custo_fn, verboso=False):
-    """Loop completo do DQN: devolve (melhor_pesos, historico, custo_do_melhor, custo_inicial).
+    """Loop completo do DQN: devolve (melhor_pesos, historico, custo_do_melhor, custo_inicial, parou_por_estabilidade).
 
     A política gulosa OSCILA entre episódios; o estudo publica o CHECKPOINT DO
     MELHOR custo (`custo_fn(q_online)` — menor é melhor), não o último — cópia
     completa, determinística pela seed. ORDEM do RNG = contrato dos checkpoints.
+
+    TREINA ATÉ A ESTABILIDADE: com config["estavel_fn"] injetada (critério do
+    estudo — ex.: termina em pé sem tornado), o treino TERMINA quando o
+    CHECKPOINT DO MELHOR estagna por config["paciencia_estabilidade"] iterações
+    (sem melhora de custo) E a política publicada cumpre estavel_fn — o modelo
+    está estável: mais treino não melhora e o checkpoint é seguro. O orçamento
+    `episodios` é o teto; sem estavel_fn, roda o orçamento cheio.
     """
     rng = np.random.default_rng(seed)
-    q_online = init_pesos(rng, tam_entrada=config["tam_entrada"])
-    q_alvo = init_pesos(rng, tam_entrada=config["tam_entrada"])
-    copiar_para_alvo(q_online, q_alvo)
-    melhor = init_pesos(rng, tam_entrada=config["tam_entrada"])
-    copiar_para_alvo(q_online, melhor)
+    q_online, q_alvo, melhor = _init_tres_redes(rng, config["tam_entrada"])
+    estavel_fn = config.get("estavel_fn")
+    paciencia_estabilidade = config.get("paciencia_estabilidade", 10)
     melhor_custo = None
     buffer = []
     historico = []
     custo_inicial = None
     passos_totais = 0
+    estaveis_consecutivos = 0
+    parou_por_estabilidade = False
     for episodio in range(episodios):
         fase = (episodio, episodios)
         passos_totais += iteracao_dqn(fase, q_online, q_alvo, buffer, rng, config)
@@ -194,10 +236,11 @@ def treinar_dqn(config, seed, episodios, custo_fn, verboso=False):
         custo = custo_fn(q_online)
         if custo_inicial is None:
             custo_inicial = custo
-        historico.append(round(custo, 4))
-        if melhor_custo is None or custo < melhor_custo:
-            melhor_custo = custo
-            copiar_para_alvo(q_online, melhor)
+        melhor_custo, melhorou = _atualizar_melhor(custo, historico, q_online, melhor, melhor_custo)
+        estaveis_consecutivos = 0 if melhorou else estaveis_consecutivos + 1
+        if _convergiu(estavel_fn, paciencia_estabilidade, melhor, estaveis_consecutivos):
+            parou_por_estabilidade = True
+            break
         if verboso and (episodio % 25 == 0 or episodio == episodios - 1):
-            print(f"  episodio {episodio + 1:03d}/{episodios} · melhor {melhor_custo:9.2f}")
-    return melhor, historico, melhor_custo, custo_inicial
+            print(f"  episodio {episodio + 1:03d}/{episodios} · melhor {melhor_custo:9.2f} · estaveis {estaveis_consecutivos}")
+    return melhor, historico, melhor_custo, custo_inicial, parou_por_estabilidade
