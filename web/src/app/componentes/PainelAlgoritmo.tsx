@@ -36,7 +36,7 @@ export function PainelAlgoritmo(props: PainelAlgoritmoProps) {
   const propsRef = useRef(props);
   propsRef.current = props;
   const arrastoRef = useArrastoImpulso(telaPendulo, (impulso) => propsRef.current.aoArrastar(impulso));
-  const cameraRef = useRef<Camera>({ escala: 90, pivoY: 195 });
+  const cameraRef = useRef<Camera>({ escala: 90, pivoY: 194 });
 
   useEffect(() => {
     let parado = false;

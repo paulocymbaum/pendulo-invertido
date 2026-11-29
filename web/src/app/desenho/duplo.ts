@@ -8,9 +8,10 @@ export interface Amostra {
   x: number;
 }
 
-export const ESCALA_V = 90; // escala MÁXIMA (px por metro) — a câmera só reduz
+export const ESCALA_V = 90; // escala MÁXIMA (px por metro)
 const COR_CARRINHO = '#6aa9e8';
 const COMPRIMENTO_HASTE = 0.8; // metros
+const ALTURA_CARRINHO_PX = 14; // altura do carrinho FIXA em px (trilho nunca move)
 
 export interface Camera {
   escala: number;
@@ -27,7 +28,7 @@ interface Geometria {
 }
 
 function geometria(largura: number, altura: number, deslocamento: number, camera: Camera, alcanceLateral: number): Geometria {
-  const chao = camera.pivoY + 0.14 * camera.escala;
+  const chao = altura - 22; // FIXO: o eixo x nunca se move
   // Clamp APENAS visual (o HUD mostra o x real): carrinho + alcance das hastes
   // nunca saem da caixa — a folga lateral vem do próprio ajuste de câmera.
   const bruto = largura / 2 + deslocamento * camera.escala;
@@ -37,20 +38,14 @@ function geometria(largura: number, altura: number, deslocamento: number, camera
   return { largura, altura, chao, escala: camera.escala, px, pivoY: camera.pivoY };
 }
 
-/** Câmera (escala + altura do pivô) que cabe na caixa para ESTA configuração.
- *  Pivô DINÂMICO: fica baixo com o pêndulo em pé e sobe quando ele cai —
- *  assim há sempre room acima E abaixo e a escala nunca desaba. */
+/** Câmera: TRILHO FIXO no rodapé (o eixo x é referência e não dança).
+ *  Zoom apenas para caber na LARGURA quando as hastes abrem para os lados;
+ *  na queda, a corrente desce e é cortada pela borda da caixa (crop de câmera). */
 function cameraParaCaber(largura: number, altura: number, th1: number, th2: number): Camera {
-  const paraCima = Math.max(0, Math.cos(th1)) * COMPRIMENTO_HASTE + Math.max(0, Math.cos(th2)) * COMPRIMENTO_HASTE + 0.3;
-  const paraBaixo =
-    Math.max(0, -Math.cos(th1)) * COMPRIMENTO_HASTE + Math.max(0, -Math.cos(th2)) * COMPRIMENTO_HASTE + 0.2;
   const paraLado = Math.abs(Math.sin(th1)) * COMPRIMENTO_HASTE + Math.abs(Math.sin(th2)) * COMPRIMENTO_HASTE + 0.24;
-  const escalaVertical = (altura - 20) / Math.max(0.1, paraCima + paraBaixo);
   const escalaHorizontal = (largura / 2 - 16) / Math.max(0.1, paraLado);
-  const escala = Math.max(18, Math.min(ESCALA_V, escalaVertical, escalaHorizontal));
-  const faixaMinima = 14 + paraCima * escala;
-  const faixaMaxima = altura - 6 - paraBaixo * escala;
-  const pivoY = Math.min(faixaMaxima, Math.max(faixaMinima, (faixaMinima + faixaMaxima) / 2));
+  const escala = Math.max(65, Math.min(ESCALA_V, escalaHorizontal));
+  const pivoY = altura - 22 - ALTURA_CARRINHO_PX;
   return { escala, pivoY };
 }
 
@@ -109,7 +104,7 @@ function desenharTrilho(ctx: CanvasRenderingContext2D, geo: Geometria): void {
 
 function desenharCarrinho(ctx: CanvasRenderingContext2D, geo: Geometria): void {
   ctx.fillStyle = COR_CARRINHO;
-  ctx.fillRect(geo.px - 0.18 * geo.escala, geo.pivoY, 0.36 * geo.escala, 0.14 * geo.escala);
+  ctx.fillRect(geo.px - 0.18 * geo.escala, geo.pivoY, 0.36 * geo.escala, ALTURA_CARRINHO_PX);
 }
 
 function desenharCorpo(ctx: CanvasRenderingContext2D, geo: Geometria, th1: number, th2: number, cor: string): void {

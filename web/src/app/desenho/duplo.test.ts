@@ -30,24 +30,25 @@ function criarCtx(): CanvasRenderingContext2D & { __desenhos: DesenhoRegistrado[
   return ctx as unknown as CanvasRenderingContext2D & { __desenhos: DesenhoRegistrado[] };
 }
 
-function dentroDaCaixa(desenho: DesenhoRegistrado): boolean {
+function dentroDaCaixa(desenho: DesenhoRegistrado, cortaEmbaixo: boolean): boolean {
   const [x, y] = desenho.coords;
   const dentroX = x === undefined || (x >= -1 && x <= LARGURA + 1);
-  const dentroY = y === undefined || (y >= -1 && y <= ALTURA + 1);
-  return dentroX && dentroY;
+  const dentroTopo = y === undefined || y >= -1;
+  const dentroFundo = cortaEmbaixo || y === undefined || y <= ALTURA + 1;
+  return dentroX && dentroTopo && dentroFundo;
 }
 
-const CASOS: Array<{ nome: string; estado: { x: number; th1: number; th2: number } }> = [
-  { nome: 'em pé (perturbado)', estado: { x: 0, th1: 0.12, th2: -0.04 } },
-  { nome: 'horizontal', estado: { x: 0.5, th1: Math.PI / 2, th2: Math.PI / 2 + 0.1 } },
-  { nome: 'caído (pendurado)', estado: { x: -0.9, th1: Math.PI - 0.05, th2: Math.PI + 0.2 } },
-  { nome: 'girando com carrinho longe', estado: { x: 2.4, th1: 7.5, th2: 9.1 } },
+const CASOS: Array<{ nome: string; cortaEmbaixo: boolean; estado: { x: number; th1: number; th2: number } }> = [
+  { nome: 'em pé (perturbado)', cortaEmbaixo: false, estado: { x: 0, th1: 0.12, th2: -0.04 } },
+  { nome: 'horizontal', cortaEmbaixo: false, estado: { x: 0.5, th1: Math.PI / 2, th2: Math.PI / 2 + 0.1 } },
+  { nome: 'caído (pendurado — crop na borda)', cortaEmbaixo: true, estado: { x: -0.9, th1: Math.PI - 0.05, th2: Math.PI + 0.2 } },
+  { nome: 'girando com carrinho longe', cortaEmbaixo: true, estado: { x: 2.4, th1: 7.5, th2: 9.1 } },
 ];
 
 describe('desenho do painel duplo', () => {
-  it.each(CASOS)('tudo dentro da caixa: $nome', ({ estado }) => {
+  it.each(CASOS)('dentro da caixa: $nome', ({ cortaEmbaixo, estado }) => {
     const ctx = criarCtx();
-    const cameraRef = { current: { escala: 90, pivoY: 195 } as Camera };
+    const cameraRef = { current: { escala: 90, pivoY: 194 } as Camera };
     const desenhosPorQuadro: DesenhoRegistrado[][] = [];
     for (let quadro = 0; quadro < 40; quadro++) {
       const antes = ctx.__desenhos.length;
@@ -60,13 +61,31 @@ describe('desenho do painel duplo', () => {
       .flat()
       .filter((d) => ['fillRect', 'arc', 'moveTo', 'lineTo'].includes(d.op));
     expect(desenhos.length).toBeGreaterThan(10);
-    const fora = desenhos.filter((d) => !dentroDaCaixa(d));
+    const fora = desenhos.filter((d) => !dentroDaCaixa(d, cortaEmbaixo));
     expect(fora).toEqual([]);
+  });
+
+  it('trilho (eixo x) fica PARADO com estados variando de forma brusca', () => {
+    const ctx = criarCtx();
+    const cameraRef = { current: { escala: 90, pivoY: 194 } as Camera };
+    const trilhoY: number[] = [];
+    for (const { estado } of CASOS) {
+      const antes = ctx.__desenhos.length;
+      for (let i = 0; i < 12; i++) {
+        desenharPainelDuplo(ctx, LARGURA, ALTURA, estado, '#6fc286', cameraRef);
+      }
+      const novos = ctx.__desenhos.slice(antes);
+      const trilho = novos.find((d) => d.op === 'lineTo' && Math.abs(d.coords[1] - (ALTURA - 22)) < 0.5);
+      expect(trilho).toBeDefined();
+      if (trilho) trilhoY.push(trilho.coords[1]);
+    }
+    expect(trilhoY.length).toBe(CASOS.length);
+    expect(new Set(trilhoY).size).toBe(1);
   });
 
   it('camera nunca desaba para escala microscópica', () => {
     const ctx = criarCtx();
-    const cameraRef = { current: { escala: 90, pivoY: 195 } as Camera };
+    const cameraRef = { current: { escala: 90, pivoY: 194 } as Camera };
     for (let quadro = 0; quadro < 60; quadro++) {
       desenharPainelDuplo(ctx, LARGURA, ALTURA, { x: -0.9, th1: Math.PI, th2: Math.PI }, '#e0705e', cameraRef);
     }
