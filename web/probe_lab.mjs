@@ -31,5 +31,18 @@ const info = await pagina.evaluate(() => {
 });
 
 await pagina.screenshot({ path: '/tmp/lab.png' });
-console.log(JSON.stringify({ erros: erros.slice(0, 12), canvases: info }, null, 1));
+
+await pagina.click('text=treino duplo (gravado)');
+await pagina.waitForTimeout(4500);
+const treino = await pagina.evaluate(() => {
+  const telas = [...document.querySelectorAll('canvas')];
+  const cena = telas[0];
+  const img = cena.getContext('2d').getImageData(0, 0, cena.width, cena.height).data;
+  let acesos = 0;
+  for (let i = 3; i < img.length; i += 4) if (img[i] > 0) acesos++;
+  const hud = document.querySelector('.hud');
+  return { acesosCena: acesos, hud: hud ? hud.textContent : null, botoesFase: document.querySelectorAll('.fases-botoes button').length };
+});
+await pagina.screenshot({ path: '/tmp/lab_treino.png' });
+console.log(JSON.stringify({ erros: erros.slice(0, 12), canvases: info, treino }, null, 1));
 await navegador.close();

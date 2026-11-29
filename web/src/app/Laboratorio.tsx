@@ -5,21 +5,28 @@ import { PainelGanhos } from './componentes/PainelGanhos';
 import { VisaoDupla } from './visoes/VisaoDupla';
 import { VisaoEixos } from './visoes/VisaoEixos';
 import { VisaoGravada } from './visoes/VisaoGravada';
+import { VisaoTreino } from './visoes/VisaoTreino';
 import type { Caso, TreinoPayload } from './tipos';
 
 function SecoesDeTreino(props: { caso: Caso; treino: TreinoPayload | null }) {
   if (props.caso === 'eixos' || !props.treino) return null;
   const texto =
-    props.caso === 'duplo'
-      ? 'PD_EVOLUTIVO: GA sem gradiente recalculando os 6 ganhos do feedback linear (2 estágios, semente com sinal invertido).'
-      : 'PID_EVOLUTIVO: GA sem gradiente recalculando os 5 hiperparâmetros do PID (semente canônica).';
+    props.caso === 'treino'
+      ? 'As fases animadas acima são simulações REAIS do treino determinístico: a semente com sinal invertido, o melhor do estágio 1 e o melhor do estágio 2.'
+      : props.caso === 'duplo'
+        ? 'PD_EVOLUTIVO: GA sem gradiente recalculando os 6 ganhos do feedback linear (2 estágios, semente com sinal invertido).'
+        : 'PID_EVOLUTIVO: GA sem gradiente recalculando os 5 hiperparâmetros do PID (semente canônica).';
   return (
     <>
       <section className="cartao ganhos">
         <h3>Treinamento — avanço do GA por modelo</h3>
         <p className="dica">{texto}</p>
       </section>
-      <PainelGanhos treino={props.treino} mostrarPid={props.caso === 'gravado'} mostrarDuplo={props.caso === 'duplo'} />
+      <PainelGanhos
+        treino={props.treino}
+        mostrarPid={props.caso === 'gravado'}
+        mostrarDuplo={props.caso === 'duplo' || props.caso === 'treino'}
+      />
     </>
   );
 }
@@ -41,6 +48,7 @@ export function Laboratorio() {
       {caso === 'duplo' && <VisaoDupla treino={treino} />}
       {caso === 'eixos' && <VisaoEixos />}
       {caso === 'gravado' && <VisaoGravada treino={treino} />}
+      {caso === 'treino' && <VisaoTreino />}
       <SecoesDeTreino caso={caso} treino={treino} />
     </>
   );
