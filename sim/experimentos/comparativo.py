@@ -22,9 +22,13 @@ RAIZ = Path(__file__).resolve().parents[2]
 PASTA_SAIDA = RAIZ / "web" / "public" / "trajetorias"
 
 
-def rodar_episodio(politica):
-    """Integra um episodio completo e devolve a lista de passos do contrato."""
-    estado = ESTADO0.copy()
+def rodar_episodio(politica, estado0=None):
+    """Integra um episodio completo e devolve a lista de passos do contrato.
+
+    `estado0` opcional (padrão: a perturbação estática do estudo) — usado pela
+    REDE_NEURAL, treinada a partir da haste perpendicular (θ = π/2).
+    """
+    estado = np.array(estado0) if estado0 is not None else ESTADO0.copy()
     politica.reset()
     total = int(round(HORIZONTE / DT))
     passos = []

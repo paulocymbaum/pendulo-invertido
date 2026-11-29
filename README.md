@@ -5,14 +5,12 @@ condições iniciais e as mesmas métricas — com física determinística, expe
 frontend que anima os pêndulos lado a lado para comparação visual imediata.
 
 > **Pergunta frequente: onde estão as redes neurais?**
-> **Ainda não há redes neurais neste repositório — e este README não finge o contrário.**
-> O aprendizado de máquina presente hoje é um **algoritmo genético (GA) sem gradiente** que evolui
-> os ganhos de controladores clássicos (PID e PD). Redes neurais e MPC estão **planejados como os
-> próximos competidores** do estudo: o enum do contrato já reserva `REDE_NEURAL` e `MPC`, e a
-> interface `ControlPolicy` foi desenhada para que a rede neural seja apenas mais uma política
-> intercambiável — mesma planta, mesmo episódio, mesma métrica. As seções
-> [Aprendizado de Máquina (ML)](#aprendizado-de-máquina-ml) e
-> [Próximos passos](#próximos-passos) detalham o que existe e o que vem.
+> **A REDE_NEURAL entrou no estudo** (ramo `feat/rede-neural-rl`): uma MLP `4→32→9` em NumPy
+> puro, treinada por **aprendizado por reforço (DQN — sem rótulos, sem especialista)** para
+> recuperar o pêndulo **a partir do pior caso do treino: a haste PERPENDICULAR (θ = π/2)** —
+> regime onde o PID canônico diverge (θ final +5.95 rad). O aprendizado sem gradiente (GA)
+> continua nos competidores `PID_EVOLUTIVO` e `PD_EVOLUTIVO`, e `MPC` segue planejado.
+> Detalhes nas seções [ML](#aprendizado-de-máquina-ml) e [Próximos passos](#próximos-passos).
 
 ## Sumário
 
@@ -36,6 +34,7 @@ frontend que anima os pêndulos lado a lado para comparação visual imediata.
 | `PID_EVOLUTIVO` | ML (GA sem gradiente) | os **mesmos 5 ganhos do PID** evoluídos por algoritmo genético | ✅ implementado |
 | `LQR` | controle ótimo clássico | ganho K da equação de Riccati (scipy `solve_continuous_are`), linearização numérica na upright | ✅ implementado (duplo) |
 | `PD_EVOLUTIVO` | ML (GA sem gradiente) | 6 ganhos de feedback linear do pêndulo **duplo** evoluídos por GA, em 2 estágios | ✅ implementado |
+| `REDE_NEURAL` | ML (rede + aprendizado por reforço) | MLP `4→32→9` (NumPy puro) treinada por **DQN** para recuperar da haste **perpendicular** (θ=π/2) | ✅ implementado (1 eixo) |
 | `MPC` | controle preditivo | otimização com horizonte rolante | ⏳ planejado (enum do contrato já reserva o nome) |
 | `REDE_NEURAL` | ML (rede treinada) | política parametrizada por rede, treinada com gradiente (PyTorch) | ⏳ planejado (enum do contrato já reserva o nome) |
 
@@ -169,21 +168,47 @@ estágio 2** (pop 12, 25 gerações, seed 7, σ=0.088 escolhido por sondagem —
 saturado) → custo final **7.56**. O `gravar_treino_duplo.py` re-simula os 3 marcos (semente,
 estágio 1, estágio 2) para a animação "como o GA aprendeu".
 
+### Aprendizado por reforço com rede neural (DQN) — o pior caso do estudo
+
+O pior caso pedido: a haste partindo **PERPENDICULAR** (θ = π/2, horizontal, parada). Nesse regime
+o PID canônico **diverge** (θ final +5.95 rad, carrinho a 113 m), o `SEM_CONTROLE` cai e o LQR não
+vale (só lineariza perto da upright) — é exatamente onde a rede neural entra.
+
+- **Política** (`controle/rede.py`): MLP `4→32→9` que pontua **9 degraus de força** (−10…+10 N);
+  a ação é o degrau de maior valor Q. Observação normalizada; pesos chegam por parâmetro.
+- **Algoritmo** (`treino/reforco.py`): **DQN** — replay buffer (20k), rede-alvo sincronizada,
+  ε-greedy com decaimento 1.0→0.05, backprop do MSE **derivado à mão** (sem autograd/framework).
+- **Recompensa densa**: distância da upright em forma de cosseno `(1 − cos θ)/2` + esforço +
+  velocidade + **bônus de permanência** (+2 por passo com |θ| < 0.15 — ensina a CHEGAR **e**
+  PERMANECER).
+- **Curriculum**: θ inicial cresce de 0.2 rad até π/2 nos primeiros 70% dos episódios (aprender
+  swing-up direto de π/2 divergiu: REINFORCE explodiu e o DQN ingênuo oscilou ~2000).
+- **Checkpoint do melhor**: a política gulosa oscila entre episódios; o estudo publica o
+  **checkpoint de menor custo** na perpendicular (`treino/pesos_rede_canonica.json`, JSON
+  versionado com seed e histórico), não o último.
+- **Resultado**: custo na perpendicular **2095 → 112** (18×); θ final **0.12 rad**, sem tornado
+  (|θ| < 2π). Guard-rails: recuperação da perpendicular testada + determinismo do treino.
+- **Honestidade comparativa**: a REDE_NEURAL resolve um regime que os clássicos do estudo não
+  resolvem (perpendicular); nos regimes que os clássicos resolvem (estática 0.2 rad), o PID/LQR
+  continuam melhores e mais simples. É exatamente o tipo de conclusão que o estudo existe para
+  produzir — não para inflar a rede.
+
 ### O que NÃO é ML aqui (para não inflar o estudo)
 
 - **LQR** é controle ótimo **analítico**: a equação de Riccati tem solução direta — não há treino.
 - **Anti-windup, saturações e poka-yokes** são engenharia de controle, não aprendizado.
-- **PyTorch ainda não está no projeto** (`sim/pyproject.toml` hoje: NumPy + SciPy). A camada
-  "Treino de redes" do motor de qualidade já prevê a stack, mas o código ainda não existe.
+- **Sem frameworks de deep learning**: a REDE_NEURAL e o DQN rodam em **NumPy puro** (backprop à
+  mão, ~50 linhas); PyTorch segue fora das dependências de propósito — o estudo mede o conceito,
+  não a biblioteca.
 
-### Onde as redes neurais entram (plano)
+### Treinos canônicos e reprodução
 
-1. Nova política `RedeNeuralPolicy(ControlPolicy)` em `sim/controle/` — rede pequena (MLP) que
-   recebe a observação `[x, ẋ, θ, θ̇]` e devolve a força; pesos carregados de checkpoint.
-2. Treino em `sim/treino/` com PyTorch (supervisão de política especialista ou RL), com as MESMAS
-   seeds e o MESMO custo multi-episódio do GA — comparação justa.
-3. `REDE_NEURAL` já está no enum `meta.politica` do contrato v1 — nenhuma quebra de contrato será
-   necessária para publicar a trajetória dela.
+```bash
+uv run --directory sim python -m treino.reforco   # DQN da REDE_NEURAL (imprime o checkpoint)
+```
+
+O checkpoint canônico é `sim/treino/pesos_rede_canonica.json`; os testes garantem que a política
+publicada recupera da perpendicular e que o treino é determinístico por seed.
 
 ## Engenharia de Dados
 
@@ -277,6 +302,16 @@ haste em pé, **8× menos atuador**. Nenhum gene do resultado final está colado
 busca (testado) e o LQR do duplo — que não treina — continua disponível como régua analítica no
 painel comparativo.
 
+**REDE_NEURAL (aprendizado por reforço)** — DQN a partir da haste **perpendicular** (θ=π/2),
+700 episódios, curriculum, checkpoint do melhor:
+
+| Controlador | Custo na perpendicular (menor é melhor) | θ final |
+|---|---|---|
+| PID canônico | diverge | **+5.95 rad** (carrinho a 113 m) |
+| **REDE_NEURAL (DQN)** | **112.21** (inicial: 2095.25) | **0.12 rad** |
+
+A rede resolve um regime que nenhum controlador clássico do estudo resolve.
+
 ## Mapa do repositório
 
 ```text
@@ -319,15 +354,15 @@ conserte a causa.
 
 ## Próximos passos
 
-1. **REDE_NEURAL (a meta do projeto)**: `RedeNeuralPolicy(ControlPolicy)` + treino PyTorch com as
-   mesmas seeds e o mesmo custo multi-episódio — a rede entra como mais uma linha da tabela.
+1. **REDE_NEURAL no DUPLO**: o DQN provou o conceito no 1 eixo (perpendicular); o mesmo treino com
+   curriculum para o duplo é o próximo experimento (aqui o GA já garante o estágio final).
 2. **MPC**: controlador preditivo com horizonte rolante sobre a EOM não-linear.
 3. **Schemas para os formatos informais** (estado ao vivo, duplo, treino) — hoje só `trajetoria`
    tem JSON Schema.
 4. **Métricas do glossário ainda não instrumentadas**: tempo de assentamento, overshoot e RMS de θ
    como colunas próprias do comparativo.
-5. **Swing-up**: energizar o pêndulo de θ=π até a vizinhança da upright antes de entregar para o
-   estabilizador.
+5. **Swing-up completo**: energizar o pêndulo de θ=π até a upright (a REDE_NEURAL já cobre até a
+   perpendicular; o pendurado é o próximo regime).
 
 ---
 

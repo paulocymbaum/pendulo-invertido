@@ -15,6 +15,7 @@ const CONFIG = [
   { arquivo: 'pid', nome: 'PID', cor: '#6fc286' },
   { arquivo: 'pid_evolutivo', nome: 'PID_EVOLUTIVO', cor: '#b58ee8' },
   { arquivo: 'sem_controle', nome: 'SEM_CONTROLE', cor: '#e0705e' },
+  { arquivo: 'rede_neural', nome: 'REDE_NEURAL', cor: '#5bc8f5' },
 ];
 
 function estadoNoTempo(traj: Trajetoria, t: number): { x: number; theta: number } {
@@ -125,7 +126,7 @@ function SecoesTreinoGravada(props: { treino: TreinoPayload | null }): JSX.Eleme
   );
 }
 
-/** Caso 1 eixo (gravado): 3 trajetórias do contrato, mesma seed, playback com relógio compartilhado. */
+/** Caso 1 eixo (gravado): 4 trajetórias do contrato, mesma seed, playback com relógio compartilhado. */
 export function VisaoGravada(props: { treino: TreinoPayload | null }) {
   const [conexao, setConexao] = useState<'ok' | 'alerta' | 'erro'>('alerta');
   const [detalheErro, setDetalheErro] = useState('');
