@@ -12,9 +12,9 @@ from pathlib import Path
 
 import numpy as np
 
-from controle.rede import q_valores
+from controle.rede import ACOES_DISCRETAS, gradiente_q, init_pesos, q_valores
 
-TAM_BATCH_REPLAY = 64
+TAM_BATCH_REPLAY_PADRAO = 64
 
 
 def carregar_checkpoint(caminho):
@@ -106,3 +106,98 @@ def treinar_replay(q_online, q_alvo, buffer, config, gradiente_fn):
         futuro = 0.0 if terminal else config["gamma"] * float(np.max(q_valores(seguinte, q_alvo, escalas)))
         erro = float(q_valores(estado, q_online, escalas)[a_idx]) - (recompensa_passo + futuro)
         aplicar_gradiente(q_online, gradiente_fn(estado, a_idx), config["taxa"] * erro)
+
+
+def episodio_epsilon_greedy(q_online, rng, epsilon, passos_total, estado0, passo_fn, escalas, recompensa_fn, corte_fn):
+    """Coleta um episódio ε-greedy com corte por planta (terminal).
+
+    ORDEM do RNG preservada (contrato dos checkpoints canônicos): ε-sorteio,
+    escolha da ação e recompensa seguem a mesma sequência dos treinos originais.
+    """
+    estado = np.array(estado0, dtype=float)
+    transicoes = []
+    for _ in range(passos_total):
+        if rng.random() < epsilon:
+            a_idx = int(rng.integers(len(ACOES_DISCRETAS)))
+        else:
+            a_idx = int(np.argmax(q_valores(estado, q_online, escalas)))
+        forca = float(ACOES_DISCRETAS[a_idx])
+        seguinte = passo_fn(estado, forca)
+        terminal = corte_fn(seguinte)
+        transicoes.append((estado.copy(), a_idx, recompensa_fn(estado, forca), seguinte, terminal))
+        estado = seguinte
+        if terminal:
+            break
+    return transicoes
+
+
+def iteracao_dqn(fase, q_online, q_alvo, buffer, rng, config):
+    """Um episódio do DQN: ε-greedy decaindo + FIFO do replay + batches de replay.
+
+    `config` injeta por planta: {epsilon_inicial, epsilon_final, estado0_fn,
+    passos_episodio, passo_fn, escalas, recompensa_fn, corte_fn, tam_replay,
+    min_replay, gamma, taxa, tam_batch, passos_replay_por_episodio}.
+    Trabalha por MUTAÇÃO no buffer (o FIFO é do chamador).
+    """
+    episodio, episodios = fase
+    razao = min(1.0, episodio / (0.6 * episodios))
+    epsilon = config["epsilon_inicial"] + (config["epsilon_final"] - config["epsilon_inicial"]) * razao
+    estado0 = config["estado0_fn"](episodio, episodios, rng)
+    transicoes = episodio_epsilon_greedy(
+        q_online,
+        rng,
+        epsilon,
+        config["passos_episodio"],
+        estado0,
+        config["passo_fn"],
+        config["escalas"],
+        config["recompensa_fn"],
+        config["corte_fn"],
+    )
+    buffer.extend(transicoes)
+    if len(buffer) > config["tam_replay"]:
+        del buffer[: len(buffer) - config["tam_replay"]]
+    if len(buffer) >= config["min_replay"]:
+        config_replay = {**config, "tam_batch": config["tam_batch"], "rng": rng}
+
+        def gradiente_fn(estado, a_idx):
+            return gradiente_q(estado, pesos=q_online, acao_idx=a_idx, escalas=config["escalas"])
+
+        for _ in range(config["passos_replay_por_episodio"]):
+            treinar_replay(q_online, q_alvo, buffer, config_replay, gradiente_fn)
+    return len(transicoes)
+
+
+def treinar_dqn(config, seed, episodios, custo_fn, verboso=False):
+    """Loop completo do DQN: devolve (melhor_pesos, historico, custo_do_melhor, custo_inicial).
+
+    A política gulosa OSCILA entre episódios; o estudo publica o CHECKPOINT DO
+    MELHOR custo (`custo_fn(q_online)` — menor é melhor), não o último — cópia
+    completa, determinística pela seed. ORDEM do RNG = contrato dos checkpoints.
+    """
+    rng = np.random.default_rng(seed)
+    q_online = init_pesos(rng, tam_entrada=config["tam_entrada"])
+    q_alvo = init_pesos(rng, tam_entrada=config["tam_entrada"])
+    copiar_para_alvo(q_online, q_alvo)
+    melhor = init_pesos(rng, tam_entrada=config["tam_entrada"])
+    copiar_para_alvo(q_online, melhor)
+    melhor_custo = None
+    buffer = []
+    historico = []
+    custo_inicial = None
+    passos_totais = 0
+    for episodio in range(episodios):
+        fase = (episodio, episodios)
+        passos_totais += iteracao_dqn(fase, q_online, q_alvo, buffer, rng, config)
+        if passos_totais % config["sync_alvo"] < config["passos_episodio"]:
+            copiar_para_alvo(q_online, q_alvo)
+        custo = custo_fn(q_online)
+        if custo_inicial is None:
+            custo_inicial = custo
+        historico.append(round(custo, 4))
+        if melhor_custo is None or custo < melhor_custo:
+            melhor_custo = custo
+            copiar_para_alvo(q_online, melhor)
+        if verboso and (episodio % 25 == 0 or episodio == episodios - 1):
+            print(f"  episodio {episodio + 1:03d}/{episodios} · melhor {melhor_custo:9.2f}")
+    return melhor, historico, melhor_custo, custo_inicial

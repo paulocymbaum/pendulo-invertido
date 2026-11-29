@@ -6,8 +6,6 @@ Enum canonico dos nomes: contracts/trajetoria.schema.json (NUNCA renomear).
 
 from abc import ABC, abstractmethod
 
-import numpy as np
-
 from fisica.dinamica import DT, F_MAX, limitar_forca
 
 

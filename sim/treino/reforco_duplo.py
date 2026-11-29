@@ -17,13 +17,12 @@ from pathlib import Path
 
 import numpy as np
 
-from controle.rede import ACOES_DISCRETAS, ESCALAS_DUPLO, RedeNeuralDuploPolicy, gradiente_q, init_pesos, q_valores
+from controle.rede import ESCALAS_DUPLO, RedeNeuralDuploPolicy
 from fisica.duplo import DT, F_MAX, passo_rk4
+from treino import dqn_base
 from treino.dqn_base import (
     carregar_checkpoint,
-    copiar_para_alvo,
     custo_na_perpendicular,
-    treinar_replay,
 )
 
 ARQUIVO_CHECKPOINT = Path(__file__).resolve().parent / "pesos_rede_duplo_canonica.json"
@@ -67,84 +66,45 @@ def _estado0_curriculum(episodio, episodios, rng):
     return [0.0, 0.0, theta0, 0.0, theta0 * 0.8, 0.0]
 
 
-def _episodio_epsilon_greedy(q_online, rng, epsilon, passos_total, estado0):
-    """Episódio ε-greedy com corte de queda em QUALQUER haste (|θ| > π → terminal)."""
-    estado = np.array(estado0)
-    transicoes = []
-    for _ in range(passos_total):
-        if rng.random() < epsilon:
-            a_idx = int(rng.integers(len(ACOES_DISCRETAS)))
-        else:
-            a_idx = int(np.argmax(q_valores(estado, q_online, ESCALAS_DUPLO)))
-        forca = float(ACOES_DISCRETAS[a_idx])
-        seguinte = passo_rk4(estado, forca, DT)
-        terminal = abs(float(seguinte[2])) > np.pi or abs(float(seguinte[4])) > np.pi
-        transicoes.append((estado.copy(), a_idx, recompensa(estado, forca), seguinte, terminal))
-        estado = seguinte
-        if terminal:
-            break
-    return transicoes
+def _corte_na_queda(estado):
+    """Corte do episódio: QUALQUER haste passou de pendurada (|θ| > π) → terminal."""
+    return abs(float(estado[2])) > np.pi or abs(float(estado[4])) > np.pi
 
-def _iteracao_treino(fase, q_online, q_alvo, buffer, rng):
-    """Um episódio do treino do duplo: coleta + replay (mecânica comum do dqn_base)."""
-    episodio, episodios = fase
-    razao = min(1.0, episodio / (0.6 * episodios))
-    epsilon = EPSILON_INICIAL + (EPSILON_FINAL - EPSILON_INICIAL) * razao
-    estado0 = _estado0_curriculum(episodio, episodios, rng)
-    transicoes = _episodio_epsilon_greedy(q_online, rng, epsilon, PASSOS_EPISODIO, estado0)
-    buffer.extend(transicoes)
-    if len(buffer) > TAM_REPLAY:
-        del buffer[: len(buffer) - TAM_REPLAY]
-    if len(buffer) >= MIN_REPLAY:
-        config = {
-            "taxa": TAXA,
-            "gamma": GAMMA,
-            "tam_batch": TAM_BATCH_REPLAY_DUPLO,
-            "rng": rng,
-            "escalas": ESCALAS_DUPLO,
-        }
 
-        def gradiente_fn(estado, a_idx):
-            # escalas da observação: DUPLO (θ2/θ̇2 entram pelo ESCALAS_DUPLO)
-            return gradiente_q(estado, pesos=q_online, acao_idx=a_idx, escalas=ESCALAS_DUPLO)
-
-        for _ in range(PASSOS_REPLAY_POR_EPISODIO):
-            treinar_replay(q_online, q_alvo, buffer, config, gradiente_fn)
-    return len(transicoes)
+CONFIG_DQN_DUPLO = {
+    "tam_entrada": 6,
+    "escalas": ESCALAS_DUPLO,
+    "passo_fn": passo_rk4,
+    "recompensa_fn": recompensa,
+    "corte_fn": _corte_na_queda,
+    "estado0_fn": _estado0_curriculum,
+    "epsilon_inicial": EPSILON_INICIAL,
+    "epsilon_final": EPSILON_FINAL,
+    "passos_episodio": PASSOS_EPISODIO,
+    "gamma": GAMMA,
+    "taxa": TAXA,
+    "tam_replay": TAM_REPLAY,
+    "min_replay": MIN_REPLAY,
+    "tam_batch": TAM_BATCH_REPLAY_DUPLO,
+    "passos_replay_por_episodio": PASSOS_REPLAY_POR_EPISODIO,
+    "sync_alvo": SYNC_ALVO_A_CADA,
+}
 
 
 def treinar(seed=7, episodios=EPISODIOS, verboso=False):
     """Roda o DQN do duplo e devolve (melhor_pesos, historico, custo_do_melhor, custo_inicial).
 
     Checkpoint do MELHOR custo na perpendicular (a política gulosa oscila entre
-    episódios) — cópia completa, determinística pela seed.
+    episódios) — cópia completa, determinística pela seed (a mecânica genérica
+    está em `treino.dqn_base`).
     """
-    rng = np.random.default_rng(seed)
-    q_online = init_pesos(rng, tam_entrada=6)
-    q_alvo = init_pesos(rng, tam_entrada=6)
-    copiar_para_alvo(q_online, q_alvo)
-    melhor = init_pesos(rng, tam_entrada=6)
-    copiar_para_alvo(q_online, melhor)
-    melhor_custo = None
-    buffer = []
-    historico = []
-    custo_inicial = None
-    passos_totais = 0
-    for episodio in range(episodios):
-        fase = (episodio, episodios)
-        passos_totais += _iteracao_treino(fase, q_online, q_alvo, buffer, rng)
-        if passos_totais % SYNC_ALVO_A_CADA < PASSOS_EPISODIO:
-            copiar_para_alvo(q_online, q_alvo)
-        custo = custo_perpendicular_duplo(q_online)
-        if custo_inicial is None:
-            custo_inicial = custo
-        historico.append(round(custo, 4))
-        if melhor_custo is None or custo < melhor_custo:
-            melhor_custo = custo
-            copiar_para_alvo(q_online, melhor)
-        if verboso and (episodio % 25 == 0 or episodio == episodios - 1):
-            print(f"  episodio {episodio + 1:03d}/{episodios} · melhor {melhor_custo:9.2f}")
-    return melhor, historico, melhor_custo, custo_inicial
+    return dqn_base.treinar_dqn(
+        CONFIG_DQN_DUPLO,
+        seed=seed,
+        episodios=episodios,
+        custo_fn=custo_perpendicular_duplo,
+        verboso=verboso,
+    )
 
 
 def custo_perpendicular_duplo(pesos, total=PASSOS_EPISODIO):

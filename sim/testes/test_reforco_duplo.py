@@ -98,11 +98,23 @@ def test_episodio_termina_se_alguma_haste_passa_de_pi():
 
     Com ε=1.0 (ação aleatória) a haste cai bem antes do horizonte de 400 passos.
     """
-    from treino.reforco_duplo import _episodio_epsilon_greedy
+    import numpy as np
+    from fisica.duplo import passo_rk4
+    from treino.dqn_base import episodio_epsilon_greedy
 
     rng = np.random.default_rng(2)
     pesos = init_pesos(rng, tam_entrada=6)
-    transicoes = _episodio_epsilon_greedy(pesos, rng, 1.0, 400, [0.0, 0.0, np.pi / 2, 0.0, np.pi / 2, 0.0])
+    transicoes = episodio_epsilon_greedy(
+        pesos,
+        rng,
+        1.0,
+        400,
+        [0.0, 0.0, np.pi / 2, 0.0, np.pi / 2, 0.0],
+        passo_fn=lambda estado, forca: passo_rk4(estado, forca, DT),
+        escalas=ESCALAS_DUPLO,
+        recompensa_fn=lambda estado, forca: -abs(float(estado[2])) - abs(float(estado[4])),
+        corte_fn=lambda estado: abs(float(estado[2])) > np.pi or abs(float(estado[4])) > np.pi,
+    )
     assert len(transicoes) < 400
     ultima_seguinte = transicoes[-1][3]
     assert abs(float(ultima_seguinte[2])) > np.pi or abs(float(ultima_seguinte[4])) > np.pi

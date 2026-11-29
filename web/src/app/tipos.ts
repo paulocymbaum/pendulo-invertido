@@ -46,11 +46,6 @@ export interface TreinoModelo {
   ganhos_melhor: Ganhos;
 }
 
-export interface TreinoLqr {
-  ganhos: number[];
-  custo: number;
-}
-
 export interface TreinoPayload {
   pid: TreinoModelo;
   duplo: TreinoModelo & {
