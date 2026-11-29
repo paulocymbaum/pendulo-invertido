@@ -157,7 +157,7 @@ export function desenharPainelDuplo(
 interface JanelaGrafico {
   largura: number;
   altura: number;
-  visiveis: Array<{ t: number; th1: number; th2: number }>;
+  inicio: number;
   tInicial: number;
   janela: number;
   minimo: number;
@@ -167,32 +167,40 @@ interface JanelaGrafico {
 function prepararJanela(amostras: Amostra[], largura: number, altura: number, janela: number): JanelaGrafico {
   const tFim = amostras[amostras.length - 1].t;
   const tInicial = tFim - janela;
-  const visiveis = amostras.filter((a) => a.t >= tInicial);
+  let inicio = amostras.length - 1;
+  while (inicio > 0 && amostras[inicio - 1].t >= tInicial) inicio--;
   let minimo = 0;
   let maximo = 0;
-  for (const a of visiveis) {
-    minimo = Math.min(minimo, a.th1, a.th2);
-    maximo = Math.max(maximo, a.th1, a.th2);
+  for (let i = inicio; i < amostras.length; i++) {
+    minimo = Math.min(minimo, amostras[i].th1, amostras[i].th2);
+    maximo = Math.max(maximo, amostras[i].th1, amostras[i].th2);
   }
   const margem = Math.max(0.05, (maximo - minimo) * 0.15);
-  return { largura, altura, visiveis, tInicial, janela, minimo: minimo - margem, maximo: maximo + margem };
+  return { largura, altura, inicio, tInicial, janela, minimo: minimo - margem, maximo: maximo + margem };
 }
 
-function desenharSerie(janela: JanelaGrafico, ctx: CanvasRenderingContext2D, cor: string, campo: 'th1' | 'th2'): void {
-  const amplitude = Math.max(1e-9, janela.maximo - janela.minimo);
-  const conversorX = (t: number): number => 6 + ((t - janela.tInicial) / janela.janela) * (janela.largura - 12);
-  const conversorY = (v: number): number => janela.altura - 6 - ((v - janela.minimo) / amplitude) * (janela.altura - 18);
+function desenharSerie(
+  ctx: CanvasRenderingContext2D,
+  amostras: Amostra[],
+  jan: JanelaGrafico,
+  cor: string,
+  campo: 'th1' | 'th2',
+): void {
+  const amplitude = Math.max(1e-9, jan.maximo - jan.minimo);
   ctx.strokeStyle = cor;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   let primeiro = true;
-  for (const a of janela.visiveis) {
+  for (let i = jan.inicio; i < amostras.length; i++) {
+    const a = amostras[i];
+    const x = 6 + ((a.t - jan.tInicial) / jan.janela) * (jan.largura - 12);
     const valor = campo === 'th1' ? a.th1 : a.th2;
+    const y = jan.altura - 6 - ((valor - jan.minimo) / amplitude) * (jan.altura - 18);
     if (primeiro) {
-      ctx.moveTo(conversorX(a.t), conversorY(valor));
+      ctx.moveTo(x, y);
       primeiro = false;
     } else {
-      ctx.lineTo(conversorX(a.t), conversorY(valor));
+      ctx.lineTo(x, y);
     }
   }
   ctx.stroke();
@@ -208,7 +216,7 @@ export function desenharGraficoAvanco(
   ctx.clearRect(0, 0, largura, altura);
   if (amostras.length < 2) return;
   const jan = prepararJanela(amostras, largura, altura, janelaSegundos);
-  if (jan.visiveis.length < 2) return;
+  if (amostras.length - jan.inicio < 2) return;
   const zeroY = jan.altura - 6 - ((0 - jan.minimo) / (jan.maximo - jan.minimo)) * (jan.altura - 18);
   if (jan.minimo < 0 && jan.maximo > 0) {
     ctx.strokeStyle = '#2a2e3a';
@@ -218,8 +226,8 @@ export function desenharGraficoAvanco(
     ctx.lineTo(jan.largura - 6, zeroY);
     ctx.stroke();
   }
-  desenharSerie(jan, ctx, '#6aa9e8', 'th1');
-  desenharSerie(jan, ctx, '#c9a0dc', 'th2');
+  desenharSerie(ctx, amostras, jan, '#6aa9e8', 'th1');
+  desenharSerie(ctx, amostras, jan, '#c9a0dc', 'th2');
   ctx.fillStyle = '#9aa1ad';
   ctx.font = '10px system-ui';
   ctx.fillText('θ1 (azul) · θ2 (lilás) — janela 12 s', 6, 10);
