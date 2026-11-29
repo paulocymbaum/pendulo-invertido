@@ -31,6 +31,33 @@ FASES = [
 ]
 
 
+def _passo_json(k, estado):
+    """Um passo do contrato gravado: t, carrinho e ângulos das duas hastes."""
+    return {
+        "t": round(k * DT, 3),
+        "x": round(float(estado[0]), 4),
+        "th1": round(float(estado[2]), 4),
+        "th2": round(float(estado[4]), 4),
+    }
+
+
+def _payload(arquivo, descricao, passos, treino, ganhos):
+    """Envelope do esquema trajetoria_duplo_gravada (v1); `treino` = {custo, esforco_medio}."""
+    return {
+        "esquema": "trajetoria_duplo_gravada",
+        "versao": 1,
+        "meta": {
+            "politica": arquivo.upper(),
+            "descricao": descricao,
+            "dt": DT,
+            "custo": treino["custo"],
+            "esforco_medio": treino["esforco_medio"],
+            "ganhos": [float(g) for g in ganhos],
+        },
+        "passos": passos,
+    }
+
+
 def gravar():
     """Roda os 3 episódios e escreve os JSONs em web/public/trajetorias-duplo/."""
     DESTINO.mkdir(parents=True, exist_ok=True)
@@ -39,32 +66,18 @@ def gravar():
         politica = LqrDuploPolicy(ganhos_k=np.array(ganhos))
         estado = np.array([0.0, 0.0, 0.12, -0.04, -0.08, 0.0])
         passos = []
+        soma_forca = 0.0
         for k in range(passos_total):
             forca = limitar_forca(politica.acao(estado))
-            passos.append(
-                {
-                    "t": round(k * DT, 3),
-                    "x": round(float(estado[0]), 4),
-                    "th1": round(float(estado[2]), 4),
-                    "th2": round(float(estado[4]), 4),
-                }
-            )
+            soma_forca += abs(float(forca))
+            passos.append(_passo_json(k, estado))
             estado = passo_rk4(estado, forca, DT)
         custo = round(float(avaliar_duplo(ganhos)), 2)
-        payload = {
-            "esquema": "trajetoria_duplo_gravada",
-            "versao": 1,
-            "meta": {
-                "politica": arquivo.upper(),
-                "descricao": descricao,
-                "dt": DT,
-                "custo": custo,
-                "ganhos": [float(g) for g in ganhos],
-            },
-            "passos": passos,
-        }
+        esforco_medio = round(soma_forca / passos_total, 2)
+        treino = {"custo": custo, "esforco_medio": esforco_medio}
+        payload = _payload(arquivo, descricao, passos, treino, ganhos)
         (DESTINO / f"{arquivo}.json").write_text(json.dumps(payload, separators=(",", ":")))
-        print(f"{arquivo}: {len(passos)} passos · custo {custo}")
+        print(f"{arquivo}: {len(passos)} passos · custo {custo} · esforço médio {esforco_medio} N")
 
 
 if __name__ == "__main__":

@@ -59,3 +59,7 @@ a { color: #6aa9e8; }
 .badge-conexao.alerta .bolinha { background: #e8b84b; }
 .badge-conexao.erro { color: #e0705e; }
 .badge-conexao.erro .bolinha { background: #e0705e; }
+
+/* Tabela de fases clicável (visão treino). */
+.tabela.fases tbody tr { cursor: pointer; }
+.tabela.fases tbody tr.linha-ativa td { background: #2a3a52; }
