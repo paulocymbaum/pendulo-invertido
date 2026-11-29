@@ -1,4 +1,4 @@
-export type Caso = 'gravado' | 'eixos' | 'duplo';
+export type Caso = 'gravado' | 'eixos' | 'duplo' | 'treino';
 
 export interface PainelEstado {
   politica: string;
