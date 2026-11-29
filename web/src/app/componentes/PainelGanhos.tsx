@@ -1,13 +1,5 @@
 import { fmt, pctReducao } from '../fmt';
-import type { Ganhos, TreinoPayload } from '../tipos';
-
-const LINHAS_PID: Array<{ rotulo: string; chave: string }> = [
-  { rotulo: 'Kp', chave: 'kp' },
-  { rotulo: 'Ki', chave: 'ki' },
-  { rotulo: 'Kd', chave: 'kd' },
-  { rotulo: 'kx (posição)', chave: 'kx' },
-  { rotulo: 'kdx (velocidade)', chave: 'kdx' },
-];
+import type { TreinoPayload } from '../tipos';
 
 const LINHAS_DUPLO: Array<{ rotulo: string; indice: number }> = [
   { rotulo: 'kx (carrinho)', indice: 0 },
@@ -18,51 +10,14 @@ const LINHAS_DUPLO: Array<{ rotulo: string; indice: number }> = [
   { rotulo: 'kθ̇2 (amortec. 2)', indice: 5 },
 ];
 
-/** Seção de GANHOS E DIFERENÇAS: o que cada algoritmo usa e como se diferenciam. */
-export function PainelGanhos(props: { treino: TreinoPayload; mostrarPid: boolean; mostrarDuplo: boolean }) {
+/** Seção de GANHOS E DIFERENÇAS do duplo: o que cada algoritmo usa e como se diferenciam. */
+export function PainelGanhos(props: { treino: TreinoPayload }) {
   return (
     <section className="cartao ganhos">
       <h3>Ganhos e diferenças entre os algoritmos</h3>
-      {props.mostrarPid && <SecaoPid ganhos={props.treino.pid.ganhos_semente} melhores={props.treino.pid.ganhos_melhor} custos={props.treino.pid} />}
-      {props.mostrarDuplo && <SecaoDuplo duplo={props.treino.duplo} />}
+      <SecaoDuplo duplo={props.treino.duplo} />
       <Diferencas treino={props.treino} />
     </section>
-  );
-}
-
-function SecaoPid(props: { ganhos: Ganhos; melhores: Ganhos; custos: { custo_semente: number; custo_melhor: number } }) {
-  return (
-    <div>
-      <h3>Hiperparâmetros do PID (1 eixo)</h3>
-      <table className="tabela">
-        <thead>
-          <tr>
-            <th>ganho</th>
-            <th><span className="chip" style={{ background: '#e0705e' }} />semente canônica</th>
-            <th><span className="chip" style={{ background: '#6fc286' }} />melhor evoluído (GA)</th>
-          </tr>
-        </thead>
-        <tbody>
-          {LINHAS_PID.map((linha) => (
-            <tr key={linha.chave}>
-              <td>{linha.rotulo}</td>
-              <td className="numero">{fmt(props.ganhos[linha.chave])}</td>
-              <td className="numero">{fmt(props.melhores[linha.chave])}</td>
-            </tr>
-          ))}
-          <tr>
-            <td><b>custo do episódio — menor é melhor</b></td>
-            <td className="numero">{fmt(props.custos.custo_semente)}</td>
-            <td className="numero melhor">{fmt(props.custos.custo_melhor)}</td>
-          </tr>
-          <tr>
-            <td><b>Δ custo (GA)</b></td>
-            <td className="numero">—</td>
-            <td className="numero delta-bom">−{fmt(pctReducao(props.custos.custo_semente, props.custos.custo_melhor), 1)}%</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
   );
 }
 
@@ -120,7 +75,6 @@ function SecaoDuplo(props: { duplo: TreinoPayload['duplo'] }) {
 
 function Diferencas(props: { treino: TreinoPayload }) {
   const duplo = props.treino.duplo;
-  const pid = props.treino.pid;
   const linhas = [
     {
       algoritmo: 'SEM_CONTROLE',
@@ -130,18 +84,18 @@ function Diferencas(props: { treino: TreinoPayload }) {
       delta: null as number | null,
     },
     {
+      algoritmo: 'REDE_NEURAL (Double-DQN)',
+      comoTreina: 'reforço sem rótulos: aprende Q(s,a) por tentativa e erro',
+      veredicto: 'queda evitada · estabilização em aberto',
+      destaque: true,
+      delta: null,
+    },
+    {
       algoritmo: 'LQR',
       comoTreina: 'Riccati — solução direta, sem treino',
       veredicto: 'estabiliza',
       destaque: false,
       delta: null,
-    },
-    {
-      algoritmo: 'PID_EVOLUTIVO (1 eixo)',
-      comoTreina: 'GA: evolui os 5 ganhos por tentativa e erro (sem gradientes)',
-      veredicto: 'estabiliza',
-      destaque: true,
-      delta: pctReducao(pid.custo_semente, pid.custo_melhor),
     },
     {
       algoritmo: 'PD_EVOLUTIVO (duplo)',

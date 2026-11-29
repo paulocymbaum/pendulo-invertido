@@ -1,14 +1,15 @@
-"""Pendulo invertido de DOIS eixos ao vivo: API local (http.server, stdlib only).
+"""Pendulo invertido DUPLO ao vivo: API local (http.server, stdlib only).
 
-Modelo: dois eixos DESACOPLADOS (aproximacao de pequenos angulos) — cada eixo e
-um cart-pole 1D ja validado em `fisica.dinamica`, com politica PID propria.
-O FRONTEND nunca integra dinamica (regra `webSemFisica`): envia comandos de
-perturbacao e renderiza os estados recebidos daqui.
+Compara ALGORITMOS DE CONTROLE no duplo em paralelo (mesmo relógio, mesmas
+perturbações): REDE_NEURAL (Double-DQN), LQR (Riccati), PD_EVOLUTIVO (GA) e
+SEM_CONTROLE (referência). O FRONTEND nunca integra dinamica (regra
+`webSemFisica`): envia comandos de perturbacao e renderiza os estados daqui.
 
 Endpoints:
-  GET  /api/estado     -> snapshot {t, eixos:{x:{x,theta,forca}, y:{...}}}
-  POST /api/perturbacao-> {"eixo": "x"|"y", "impulso": ±2.0}  (Delta v no carrinho)
-  POST /api/reiniciar  -> volta ao estado inicial perturbado
+  GET  /api/duplo/estado  -> snapshot comparativo {t, painel:[{politica, x, th1, th2, forca}]}
+  GET  /api/treino        -> payload de treinamento (curvas do GA, ganhos, custos)
+  POST /api/duplo/perturbacao -> {"impulso": ±2.0} (mesmo Δv para todos — justo)
+  POST /api/duplo/reiniciar   -> volta ao estado inicial
 """
 
 import json
@@ -19,27 +20,23 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 
 from controle.lqr_duplo import LqrDuploPolicy, SemControleDuplo, ganhos_lqr
-from controle.politicas import PidPolicy
-from fisica.dinamica import DT, limitar_forca, passo_rk4
+from controle.rede import RedeNeuralDuploPolicy
 from fisica.duplo import DT as DT_DUPLO
 from fisica.duplo import limitar_forca as limitar_forca_duplo
 from fisica.duplo import passo_rk4 as passo_rk4_duplo
-from treino.evolucao import (
-    CUSTO_MELHOR_PID,
-    CUSTO_SEMENTE_PID,
-    HISTORICO_CANONICO_PID,
-    MELHOR_EVOLUIDO,
-    SEMENTE_CANONICA,
-)
+from treino.dqn_base import custo_na_perpendicular
 from treino.evolucao_duplo import (
     CUSTO_MELHOR_DUPLO,
     CUSTO_SEMENTE_DUPLO,
+    ESTADO_INICIAL_DUPLO,
     GENES_DUPLO,
+    HORIZONTE,
     PD_EVOLUIDO_DUPLO,
     PD_NAIVO,
     TREINO_HISTORICO_DUPLO,
     avaliar_duplo,
 )
+from treino.reforco_duplo import pesos_canonicos
 
 PORTA = 8765
 PERTURB_MAX = 2.0  # m/s, saturacao do impulso por comando (poka-yoke)
@@ -48,67 +45,42 @@ PERTURB_MAX = 2.0  # m/s, saturacao do impulso por comando (poka-yoke)
 _TREINO_CACHE = None
 
 
-class SimulacaoAoVivo:
-    """Estado dos dois eixos + politica por eixo. passo() e puro e testavel
-    (a thread de tempo real só repete passo() no ritmo da parede).
-    Politica: ganhos EVOLUIDOS do estudo (mais robustos a perturbacao forte)."""
+def custo_rede_neural_duplo(total=None):
+    """Custo da REDE_NEURAL publicada no MESMO formato de `avaliar_duplo` (perpendicular
+    exata, queda |θ| > 1 rad, força saturada na planta) — maçã com maçã na comparação
+    de precisão contra LQR e PD_EVOLUTIVO."""
 
-    def __init__(self, ganhos=None):
-        ganhos_efetivos = ganhos if ganhos is not None else MELHOR_EVOLUIDO
-        self.lock = threading.Lock()
-        self.politicas = {"x": PidPolicy(**ganhos_efetivos), "y": PidPolicy(**ganhos_efetivos)}
-        self.reiniciar()
+    def passo(estado, forca):
+        return passo_rk4_duplo(estado, limitar_forca_duplo(forca), DT_DUPLO)
 
-    def reiniciar(self):
-        """Volta ao estado inicial perturbado (queda leve em ambos os eixos)."""
-        with self.lock:
-            self.t = 0.0
-            self.eixos = {
-                "x": np.array([0.0, 0.0, 0.15, 0.0]),
-                "y": np.array([0.0, 0.0, -0.10, 0.0]),
-            }
-            self.forcas = {"x": 0.0, "y": 0.0}
-            for politica in self.politicas.values():
-                politica.reset()
+    def thetas(estado):
+        return [abs(float(estado[2])), abs(float(estado[4]))]
 
-    def perturbar(self, eixo, impulso):
-        """Impulso de velocidade no carrinho do eixo (Delta v), saturado em +/-PERTURB_MAX."""
-        if eixo not in self.eixos:
-            raise ValueError(f"eixo inválido: {eixo!r} (use 'x' ou 'y')")
-        with self.lock:
-            self.eixos[eixo][1] += float(np.clip(float(impulso), -PERTURB_MAX, PERTURB_MAX))
+    def queda(estado):
+        return abs(float(estado[2])) > 1.0 or abs(float(estado[4])) > 1.0
 
-    def passo(self):
-        """Um passo de integracao dos dois eixos (RK4, politicas puras)."""
-        with self.lock:
-            for nome, estado in self.eixos.items():
-                forca = limitar_forca(self.politicas[nome].acao(estado))
-                self.forcas[nome] = forca
-                self.eixos[nome] = passo_rk4(estado, forca, DT)
-            self.t += DT
-
-    def estado_json(self):
-        """Snapshot do estado no formato consumido pelo frontend."""
-        with self.lock:
-            eixos = {}
-            for nome, estado in self.eixos.items():
-                eixos[nome] = {
-                    "x": round(float(estado[0]), 4),
-                    "theta": round(float(estado[2]), 4),
-                    "forca": round(self.forcas[nome], 3),
-                }
-            return {"esquema": "estado_ao_vivo", "versao": 1, "t": round(self.t, 3), "politica": "PID_EVOLUTIVO", "eixos": eixos}
+    passos_total = total or int(round(HORIZONTE / DT_DUPLO))
+    politica = RedeNeuralDuploPolicy(pesos_canonicos())
+    return custo_na_perpendicular(
+        politica,
+        ESTADO_INICIAL_DUPLO,
+        passos_total,
+        passo,
+        thetas,
+        queda,
+    )
 
 
 class ComparativoDuplo:
-    """TRÊS episódios do duplo em paralelo (LQR, PD_EVOLUTIVO, SEM_CONTROLE)
-    com perturbações COMPARTILHADAS — comparação justa, mesmo relógio."""
+    """QUATRO episódios do duplo em paralelo (REDE_NEURAL, LQR, PD_EVOLUTIVO,
+    SEM_CONTROLE) com perturbações COMPARTILHADAS — comparação justa, mesmo relógio."""
 
     ESTADO_INICIAL = [0.0, 0.0, 0.12, -0.04, -0.08, 0.0]
 
     def __init__(self):
         self.lock = threading.Lock()
         self.episodios = [
+            ("REDE_NEURAL", RedeNeuralDuploPolicy(pesos_canonicos())),
             ("LQR", LqrDuploPolicy()),
             ("PD_EVOLUTIVO", LqrDuploPolicy(ganhos_k=np.array(PD_EVOLUIDO_DUPLO))),
             ("SEM_CONTROLE", SemControleDuplo()),
@@ -116,7 +88,7 @@ class ComparativoDuplo:
         self.reiniciar()
 
     def reiniciar(self):
-        """Reinicia os TRÊS episódios na MESMA condição inicial (justo)."""
+        """Reinicia os QUATRO episódios na MESMA condição inicial (justo)."""
         with self.lock:
             self.t = 0.0
             for _, politica in self.episodios:
@@ -125,7 +97,7 @@ class ComparativoDuplo:
             self.forcas = [0.0 for _ in self.episodios]
 
     def perturbar(self, impulso):
-        """Aplica o MESMO impulso nos TRÊS episódios (comparação justa)."""
+        """Aplica o MESMO impulso nos QUATRO episódios (comparação justa)."""
         with self.lock:
             for estado in self.estados:
                 estado[1] += float(np.clip(float(impulso), -PERTURB_MAX, PERTURB_MAX))
@@ -162,16 +134,14 @@ class ComparativoDuplo:
 
 
 def treino_json():
-    """Payload de TREINAMENTO para a visão comparativa: curvas do GA e ganhos.
+    """Payload de TREINAMENTO para a visão comparativa: curvas do GA, ganhos e custos.
 
-    PID (1 eixo): histórico canônico (18 gerações, semente canônica → melhor evoluído).
-    DUPLO: histórico do ESTÁGIO 2 (25 gerações; o estágio 1 não entra no gráfico) +
-    ganhos de referência (LQR) para a tabela de diferenças.
+    DUPLO: histórico do ESTÁGIO 2 (25 gerações) + ganhos de referência (LQR) +
+    custo da REDE_NEURAL publicada no MESMO formato dos clássicos (`avaliar_duplo`).
 
-    Cache por processo: tudo é determinístico (constantes do estudo + Riccati),
-    então o episódio de referência do LQR é avaliado uma única vez — cada GET
-    devolve o mesmo payload sem recomputar 400 passos de RK4 com diferenças
-    finitas.
+    Cache por processo: tudo é determinístico (constantes do estudo + Riccati +
+    checkpoint da rede), então as avaliações rodam uma única vez — cada GET
+    devolve o mesmo payload sem recomputar 400 passos de RK4.
     """
     global _TREINO_CACHE
     if _TREINO_CACHE is not None:
@@ -179,16 +149,7 @@ def treino_json():
     vetor_lqr = [float(g) for g in np.asarray(ganhos_lqr()).reshape(-1)]
     _TREINO_CACHE = {
         "esquema": "treino",
-        "versao": 1,
-        "pid": {
-            "politica": "PID_EVOLUTIVO",
-            "treino": "GA sem gradiente · 14 ind · 18 ger · semente canônica",
-            "historico": [round(v, 4) for v in HISTORICO_CANONICO_PID],
-            "custo_semente": round(CUSTO_SEMENTE_PID, 4),
-            "custo_melhor": round(CUSTO_MELHOR_PID, 4),
-            "ganhos_semente": dict(SEMENTE_CANONICA),
-            "ganhos_melhor": dict(MELHOR_EVOLUIDO),
-        },
+        "versao": 2,
         "duplo": {
             "politica": "PD_EVOLUTIVO",
             "treino": "GA sem gradiente · 2 estágios (10+25 ger) · semente PD com sinal invertido",
@@ -203,15 +164,16 @@ def treino_json():
             "ganhos_melhor": dict(zip(GENES_DUPLO, PD_EVOLUIDO_DUPLO)),
             "lqr_ganhos": vetor_lqr,
             "lqr_custo": round(avaliar_duplo(vetor_lqr), 4),
+            "rede_neural_custo": round(custo_rede_neural_duplo(), 4),
+            "rede_neural_treino": "Double-DQN · replay 20k · sem rótulos nem especialista",
         },
     }
     return _TREINO_CACHE
 
 
 class HandlerApi(BaseHTTPRequestHandler):
-    """Rotas da API; as simulações vivem nos atributos de classe."""
+    """Rotas da API; a simulação comparativa vive no atributo de classe."""
 
-    simulacao: SimulacaoAoVivo
     comparativo: ComparativoDuplo
 
     def _json(self, codigo, dados):
@@ -223,9 +185,7 @@ class HandlerApi(BaseHTTPRequestHandler):
         self.wfile.write(corpo)
 
     def do_GET(self):
-        if self.path == "/api/estado":
-            self._json(200, self.simulacao.estado_json())
-        elif self.path == "/api/duplo/estado":
+        if self.path == "/api/duplo/estado":
             self._json(200, self.comparativo.estado_json())
         elif self.path == "/api/treino":
             self._json(200, treino_json())
@@ -239,16 +199,7 @@ class HandlerApi(BaseHTTPRequestHandler):
         except json.JSONDecodeError as erro:
             self._json(400, {"erro": f"JSON inválido: {erro}"})
             return
-        if self.path == "/api/perturbacao":
-            try:
-                self.simulacao.perturbar(corpo.get("eixo"), corpo.get("impulso"))
-                self._json(200, {"ok": True})
-            except (ValueError, TypeError) as erro:
-                self._json(400, {"erro": str(erro)})
-        elif self.path == "/api/reiniciar":
-            self.simulacao.reiniciar()
-            self._json(200, {"ok": True})
-        elif self.path == "/api/duplo/perturbacao":
+        if self.path == "/api/duplo/perturbacao":
             try:
                 self.comparativo.perturbar(corpo.get("impulso"))
                 self._json(200, {"ok": True})
@@ -299,14 +250,11 @@ def laco_tempo_real(passo, dt, extras_maximos=5):
 
 
 def main():
-    simulacao = SimulacaoAoVivo()
     comparativo = ComparativoDuplo()
-    HandlerApi.simulacao = simulacao
     HandlerApi.comparativo = comparativo
 
-    threading.Thread(target=laco_tempo_real, args=(simulacao.passo, DT), daemon=True).start()
     threading.Thread(target=laco_tempo_real, args=(comparativo.passo, DT_DUPLO), daemon=True).start()
-    print(f"API ao vivo em http://127.0.0.1:{PORTA} (2 eixos + 2 hastes duplo, dt {DT}s)")
+    print(f"API ao vivo em http://127.0.0.1:{PORTA} (duplo: REDE_NEURAL · LQR · PD_EVOLUTIVO · SEM_CONTROLE, dt {DT_DUPLO}s)")
     ThreadingHTTPServer(("127.0.0.1", PORTA), HandlerApi).serve_forever()
 
 

@@ -1,10 +1,8 @@
 import type { Caso } from '../tipos';
 
 const CASOS: Array<{ id: Caso; rotulo: string }> = [
-  { id: 'gravado', rotulo: '1 eixo (gravado)' },
-  { id: 'eixos', rotulo: '2 eixos (isométrico)' },
-  { id: 'duplo', rotulo: 'duplo (2 hastes — ao vivo)' },
-  { id: 'treino', rotulo: 'treino duplo (gravado)' },
+  { id: 'duplo', rotulo: 'Duplo ao vivo — RN · LQR · PD' },
+  { id: 'comparativo', rotulo: 'Comparativo de precisão' },
 ];
 
 /** Abas dos casos de pêndulo — o ponto de entrada claro da navegação. */

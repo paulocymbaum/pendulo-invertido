@@ -1,86 +1,79 @@
-"""Testes da simulacao ao vivo: perturbacao por eixo, integracao e recuperacao do PID."""
+"""Testes do comparativo DUPLO ao vivo: 4 algoritmos em paralelo, perturbação
+compartilhada e payload de treinamento com o custo da REDE_NEURAL."""
 
 import pytest
 
-from servidor.ao_vivo import PERTURB_MAX, SimulacaoAoVivo
+from servidor.ao_vivo import PERTURB_MAX, ComparativoDuplo, treino_json
 
 
-def test_perturbacao_somente_no_eixo_pedido():
-    """Impulso no eixo x muda v_x e NAO toca o eixo y (eixos desacoplados)."""
-    sim = SimulacaoAoVivo()
-    vy0 = float(sim.eixos["y"][1])
-    sim.perturbar("x", 1.5)
-    assert float(sim.eixos["x"][1]) == pytest.approx(1.5)
-    assert float(sim.eixos["y"][1]) == vy0
-
-
-def test_perturbacao_e_saturada():
-    """Poka-yoke: impulso acima de PERTURB_MAX e limitado (nunca derruba o modelo)."""
-    sim = SimulacaoAoVivo()
-    sim.perturbar("x", 99.0)
-    assert float(sim.eixos["x"][1]) == PERTURB_MAX
-
-
-def test_perturbar_eixo_invalido_reprova():
-    """Falha aberta: eixo inexistente gera erro claro (HTTP 400 na API)."""
-    sim = SimulacaoAoVivo()
-    with pytest.raises(ValueError):
-        sim.perturbar("z", 1.0)
-
-
-def test_passo_integra_e_avanca_o_tempo():
-    """Um passo avança t em DT e mantém as forças registradas para o HUD."""
-    sim = SimulacaoAoVivo()
-    t0 = sim.t
-    sim.passo()
-    assert sim.t == pytest.approx(t0 + 0.02)
-    assert "x" in sim.forcas and "y" in sim.forcas
-
-
-def test_pid_recupera_os_dois_eixos_apos_perturbacao():
-    """Chute forte em x: em 5 s o PID trouxe |theta_x| de volta para perto de 0."""
-    sim = SimulacaoAoVivo()
-    sim.perturbar("x", 1.5)
-    for _ in range(250):
-        sim.passo()
-    assert abs(float(sim.eixos["x"][2])) < 0.15
-    assert abs(float(sim.eixos["x"][0])) < 2.5
-    assert abs(float(sim.eixos["y"][2])) < 0.15
-
-
-def test_reiniciar_volta_ao_inicial():
-    """reiniciar() zera t e restaura o estado inicial perturbado."""
-    sim = SimulacaoAoVivo()
-    for _ in range(50):
-        sim.passo()
-    sim.reiniciar()
-    assert sim.t == 0.0
-    assert float(sim.eixos["x"][2]) == 0.15
-
-
-def test_comparativo_duplo_tem_tres_paineis():
-    """A visão comparativa do duplo expõe TRÊS painéis (LQR, PD_EVOLUTIVO, SEM_CONTROLE)."""
-    from servidor.ao_vivo import ComparativoDuplo
-
+def test_comparativo_duplo_tem_quatro_paineis():
+    """A visão ao vivo expõe QUATRO painéis: REDE_NEURAL, LQR, PD_EVOLUTIVO, SEM_CONTROLE."""
     comparativo = ComparativoDuplo()
     dados = comparativo.estado_json()
     nomes = [p["politica"] for p in dados["painel"]]
-    assert nomes == ["LQR", "PD_EVOLUTIVO", "SEM_CONTROLE"]
+    assert nomes == ["REDE_NEURAL", "LQR", "PD_EVOLUTIVO", "SEM_CONTROLE"]
     assert all(abs(p["th1"]) < 0.5 for p in dados["painel"])
 
 
 def test_perturbacao_duplo_e_compartilhada_pelos_paineis():
-    """O MESMO impulso parte os três episódios (justo); depois cada um reage."""
-    from servidor.ao_vivo import ComparativoDuplo
-
+    """O MESMO impulso parte os QUATRO episódios (justo); depois cada um reage."""
     comparativo = ComparativoDuplo()
     comparativo.perturbar(1.2)
     velocidades = [float(e[1]) for e in comparativo.estados]
-    assert velocidades == [1.2, 1.2, 1.2], "o mesmo chute deve partir os três"
+    assert velocidades == [1.2, 1.2, 1.2, 1.2], "o mesmo chute deve partir os quatro"
     for _ in range(10):
         comparativo.passo()
     dados = comparativo.estado_json()
-    assert len(dados["painel"]) == 3 and dados["t"] > 0.0, "mesmo relógio para os três"
-    th1_lqr = dados["painel"][0]["th1"]
-    th1_sem = dados["painel"][2]["th1"]
-    assert th1_lqr != th1_sem, "com controle e sem controle devem divergir"
+    assert len(dados["painel"]) == 4 and dados["t"] > 0.0, "mesmo relógio para os quatro"
+    th1_rede = dados["painel"][0]["th1"]
+    th1_sem = dados["painel"][3]["th1"]
+    assert th1_rede != th1_sem, "com controle e sem controle devem divergir"
+
+
+def test_perturbacao_e_saturada():
+    """Poka-yoke: impulso acima de PERTURB_MAX é limitado em TODOS os episódios."""
+    comparativo = ComparativoDuplo()
+    comparativo.perturbar(99.0)
+    for estado in comparativo.estados:
+        assert float(estado[1]) == PERTURB_MAX
+
+
+def test_reiniciar_volta_ao_inicial():
+    """reiniciar() zera t e restaura o mesmo estado inicial para os quatro."""
+    comparativo = ComparativoDuplo()
+    for _ in range(50):
+        comparativo.passo()
+    comparativo.reiniciar()
+    assert comparativo.t == 0.0
+    for estado in comparativo.estados:
+        assert float(estado[2]) == comparativo.ESTADO_INICIAL[2]
+
+
+def test_treino_json_traz_os_quatro_custos_na_mesma_metrica():
+    """/api/treino (v2): custos de RN, LQR, PD e SEM_CONTROLE comparáveis entre si,
+    todos no formato do estudo (perpendicular exata, menor é melhor)."""
+    payload = treino_json()
+    assert payload["versao"] == 2
+    duplo = payload["duplo"]
+    assert duplo["rede_neural_custo"] > 0
+    assert duplo["lqr_custo"] > 0
+    assert duplo["pd_evoluido_custo"] > 0
+    assert duplo["pd_naivo_custo"] > duplo["pd_evoluido_custo"], "o GA deve melhorar a semente"
+
+
+def test_treino_json_e_deterministico_no_cache():
+    """O cache por processo devolve o MESMO payload (sem recomputar RK4 por GET)."""
+    assert treino_json() is treino_json()
+
+
+def test_rede_neural_no_ao_vivo_usa_o_checkpoint_publicado():
+    """A política ao vivo carrega os PESOS CANÔNICOS publicados (não pesos aleatórios)."""
+    from controle.rede import RedeNeuralDuploPolicy
+    from servidor.ao_vivo import custo_rede_neural_duplo
+    from treino.reforco_duplo import pesos_canonicos
+
+    custo = custo_rede_neural_duplo()
+    assert custo > 0
+    politica = RedeNeuralDuploPolicy(pesos_canonicos())
+    acao = politica.acao([0.0, 0.0, 0.1, 0.0, 0.1, 0.0])
+    assert acao in (-10.0, -7.5, -5.0, -2.5, 0.0, 2.5, 5.0, 7.5, 10.0)
