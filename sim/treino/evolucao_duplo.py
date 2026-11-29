@@ -14,24 +14,48 @@ from fisica.duplo import DT, HORIZONTE, limitar_forca, passo_rk4
 from treino import genetico
 
 GENES_DUPLO = ("kx", "kxd", "kth1", "kth1d", "kth2", "kth2d")
+# Calibração: o LQR (régua analítica) devolve [7.8, 11.8, -167.2, 0.4, 235.6, 31.3].
+# Os limites antigos (±400/±500/±120) saturaram o ótimo do GA em 3 genes
+# (kθ1=-400, kθ2=500, kθ2d=120) — o comparativo ficava viciado contra o GA.
+# Novos tetos ≈ 2,5× o valor que batia no limite antigo, com folga sobre o LQR.
 LIMITES_DUPLO = [
     (-30.0, 30.0),
     (-40.0, 40.0),
-    (-400.0, 400.0),
+    (-1000.0, 1000.0),
     (-40.0, 40.0),
-    (-500.0, 500.0),
-    (-120.0, 120.0),
+    (-2500.0, 2500.0),
+    (-600.0, 600.0),
 ]
 ESTADO_INICIAL_DUPLO = [0.0, 0.0, 0.12, -0.04, -0.08, 0.0]  # igual ao servidor ao vivo
 PD_NAIVO = [10.0, 0.0, 120.0, 5.0, -150.0, -10.0]  # semente ingênua de verdade: sinal de th1 INVERTIDO (empurra na direção da queda) — o GA precisa aprender sinais e magnitudes
 
-# Resultado do treino canônico em 2 ESTÁGIOS (35 gerações, semente PD_NAIVO com sinal invertido):
-# o GA conferiu o custo da semente (0.98) e o elitismo a manteve — a PD ingênua
-# já estabiliza o duplo e a evolução garante que nada pior foi aceito.
+# MELHOR DO ESTÁGIO 1 (defaults do genetico: pop 10, 10 ger, seed 42, sigma 0.12) —
+# consumidor: animação "treino duplo (gravado)" (fase 1: segura alguns segundos e cai).
+# Guard-rail: test_duplo garante que evoluir_duplo() reproduz exatamente estes ganhos.
+ESTAGIO1_EVOLUIDO_DUPLO = [
+    23.869194631621113,
+    -16.19764574479853,
+    -626.5197986410275,
+    -36.02490485486666,
+    1894.7156105812383,
+    215.27065260956113,
+]
+
+# MELHOR FINAL DO TREINO CANÔNICO EM 2 ESTÁGIOS (35 gerações, semente PD_NAIVO com
+# sinal invertido). Estágio 2: pop 12, 25 ger, seed 7, SIGMA 0.088 — sonda de sigmas
+# (0.10/0.088/0.07) escolheu 0.088 como o melhor custo SEM gene saturado no limite
+# (0.10 colou kθ1=-1000 e 0.07 colou kx=30). Custo 23.85 (estágio 1) -> 7.56.
 # Consumidor: ComparativoDuplo no servidor ao vivo (painel PD_EVOLUTIVO).
-# Guard-rail: test_duplo garante que evoluir_duplo() devolve exatamente estes ganhos
-# e que a política estabiliza o duplo a partir da condição inicial do servidor.
-PD_EVOLUIDO_DUPLO = [10.39, 26.21, -400.0, 15.95, 500.0, 120.0]
+# Guard-rail: test_duplo garante que a política estabiliza o duplo e que NENHUM gene
+# fica colado no limite (gene == bound vicia o comparativo GA×LQR).
+PD_EVOLUIDO_DUPLO = [
+    16.829149036521272,
+    -14.949495546351667,
+    -481.7262976962132,
+    -25.8697276191929,
+    1170.9449026186155,
+    53.205313653912455,
+]
 
 
 def formatar(genes):
@@ -105,36 +129,38 @@ if __name__ == "__main__":
     main()
 
 # Histórico do melhor custo por geração do ESTÁGIO 2 (pop 12, 25 ger, seed 7,
-# sigma 0.22, continuando do melhor do estágio 1). Curta real de aprendizado:
-# o GA partiu de PD com sinal INVERTIDO (custo 2257) e aprendeu sinais e
-# magnitudes (custo 6.09). Consumidor: /api/duplo/treino (visão comparativa).
-# Determinístico: evoluir_duplo(config estágio 2) reproduz exatamente.
+# sigma 0.088, continuando do melhor do estágio 1). Curta real de aprendizado:
+# parte do estágio 1 (custo 23.85) e aprendeu sinais e magnitudes (custo 7.56).
+# Consumidor: /api/treino (visão comparativa). Determinístico: evoluir_duplo
+# com config estágio 2 reproduz exatamente.
 TREINO_HISTORICO_DUPLO = [
-    2257.39,
-    1655.55,
-    1655.55,
-    1655.55,
-    1655.55,
-    1655.55,
-    1655.55,
-    1655.55,
-    1655.55,
-    1655.55,
-    1655.55,
-    1655.55,
-    1655.55,
-    1655.55,
-    1655.55,
-    1655.55,
-    249.25,
-    68.22,
-    8.48,
-    8.48,
-    8.48,
-    8.13,
-    6.09,
-    6.09,
-    6.09,
+    23.85471010946277,
+    23.85471010946277,
+    23.85471010946277,
+    23.85471010946277,
+    23.85471010946277,
+    23.85471010946277,
+    23.85471010946277,
+    23.85471010946277,
+    7.563187906948812,
+    7.563187906948812,
+    7.563187906948812,
+    7.563187906948812,
+    7.563187906948812,
+    7.563187906948812,
+    7.563187906948812,
+    7.563187906948812,
+    7.563187906948812,
+    7.563187906948812,
+    7.563187906948812,
+    7.563187906948812,
+    7.563187906948812,
+    7.563187906948812,
+    7.563187906948812,
+    7.563187906948812,
+    7.563187906948812,
 ]
-CUSTO_SEMENTE_DUPLO = 2257.39
-CUSTO_MELHOR_DUPLO = 6.09
+# Custo REAL da semente PD_NAIVO (sinal invertido) — antes este campo guardava
+# 2257.39, que era o custo do melhor do estágio 1 ANTIGO, não o do PD_NAIVO.
+CUSTO_SEMENTE_DUPLO = 14547.923220805405
+CUSTO_MELHOR_DUPLO = 7.563187906948812

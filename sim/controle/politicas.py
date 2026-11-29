@@ -8,7 +8,7 @@ from abc import ABC, abstractmethod
 
 import numpy as np
 
-from fisica.dinamica import DT, limitar_forca
+from fisica.dinamica import DT, F_MAX, limitar_forca
 
 
 class ControlPolicy(ABC):
@@ -72,8 +72,14 @@ class PidPolicy(ControlPolicy):
         theta_ref = max(-self.REF_MAX, min(self.REF_MAX, bruto))
         erro = theta_ref - theta
         self._integral += erro * DT
-        forca = -self.kp * erro - self.ki * self._integral + self.kd * theta_dot
-        return limitar_forca(float(forca))
+        if self.ki > 0.0:
+            # Anti-windup por saturação do integral (poka-yoke): a contribuição
+            # Ki·I nunca excede o próprio atuador (±F_MAX) — o integral não
+            # explode em queda longa e a precisão estática se preserva (I segue
+            # livre dentro da caixa, eliminando o erro de regime).
+            limite = F_MAX / self.ki
+            self._integral = max(-limite, min(limite, self._integral))
+        return limitar_forca(float(-self.kp * erro - self.ki * self._integral + self.kd * theta_dot))
 
 
 def politicas_padrao():

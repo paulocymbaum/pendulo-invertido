@@ -26,37 +26,46 @@ LIMITES = {
     "kdx": (0.05, 2.5),
 }
 SEMENTE_CANONICA = {"kp": 60.0, "ki": 3.0, "kd": 14.0, "kx": 0.2, "kdx": 0.4}
+IMPULSO_AO_VIVO = 1.5  # m/s, o mesmo chute que a visão ao vivo aplica ao eixo
 
-# Resultado da corrida canônica (pop 14, 18 ger, seed 42): custo 11.78 -> 0.86.
-# Registrado como constante do estudo (consumidor: servidor ao vivo, 2 eixos).
-# Guard-rail: test_treino garante que evoluir(seed=42) devolve exatamente estes ganhos.
-MELHOR_EVOLUIDO = {"kp": 62.89, "ki": 1.37, "kd": 15.04, "kx": 0.05, "kdx": 0.11}
+# Resultado da corrida canônica (pop 14, 18 ger, seed 42; PID com anti-windup
+# por saturação do integral e custo MULTI-EPISÓDIO: estática + impulso 1.5 m/s
+# da visão ao vivo): custo 26.08 -> 1.47. Registrado como constante do estudo
+# (consumidor: servidor ao vivo, 2 eixos). Guard-rail: test_treino garante que
+# evoluir(seed=42) devolve exatamente estes ganhos.
+MELHOR_EVOLUIDO = {
+    "kp": 45.75697091559582,
+    "ki": 4.170396445587477,
+    "kd": 10.562164813690023,
+    "kx": 0.05,
+    "kdx": 0.1235218534133663,
+}
 LIMITES_VETOR = [LIMITES[g] for g in GENES]
 
 # Treino canônico do PID — histórico do melhor custo por geração + custos de referência.
 # Consumidor: /api/treino (visão comparativa). Determinístico: evoluir() reproduz.
 HISTORICO_CANONICO_PID = [
-    11.781734421193242,
-    11.572198927408476,
-    10.675238425723997,
-    10.675238425723997,
-    5.737277626969078,
-    5.737277626969078,
-    1.617708868218199,
-    1.617708868218199,
-    1.617708868218199,
-    1.617708868218199,
-    1.5189798402405583,
-    1.5189798402405583,
-    1.2769466330472712,
-    0.876626038918507,
-    0.876626038918507,
-    0.876626038918507,
-    0.876626038918507,
-    0.8631717258046547,
+    21.38498030655172,
+    19.939678990713716,
+    1.623748265249256,
+    1.623748265249256,
+    1.623748265249256,
+    1.623748265249256,
+    1.623748265249256,
+    1.623748265249256,
+    1.623748265249256,
+    1.623748265249256,
+    1.623748265249256,
+    1.4918584574664406,
+    1.4918584574664406,
+    1.4918584574664406,
+    1.4918584574664406,
+    1.4690520246524232,
+    1.4690520246524232,
+    1.4690520246524232,
 ]
-CUSTO_SEMENTE_PID = 11.783832465909228
-CUSTO_MELHOR_PID = 0.8631717258046547
+CUSTO_SEMENTE_PID = 26.08458754738233
+CUSTO_MELHOR_PID = 1.4690520246524232
 
 
 def formatar(ganhos):
@@ -74,12 +83,11 @@ def para_politica(ganhos):
     return PidPolicy(**ganhos)
 
 
-def avaliar(ganhos, total=None):
-    """Custo do episódio (MENOR é melhor): erro final + erro médio + esforço + queda."""
-    passos_total = total or int(round(HORIZONTE / DT))
+def _custo_episodio(ganhos, estado_inicial, passos_total):
+    """Custo de UM episódio: erro final + erro médio + esforço + queda."""
     politica = para_politica(ganhos)
     politica.reset()
-    estado = ESTADO0.copy()
+    estado = np.array(estado_inicial)
     soma_theta = 0.0
     soma_forca = 0.0
     caiu = False
@@ -99,6 +107,21 @@ def avaliar(ganhos, total=None):
     if caiu:
         custo += 50.0
     return custo
+
+
+def avaliar(ganhos, total=None):
+    """Custo do treino (MENOR é melhor): média de DOIS episódios do estudo.
+
+    (a) perturbação estática de 0.2 rad (comparativo gravado) e (b) impulso de
+    1.5 m/s no carrinho — a MESMA condição que a visão ao vivo aplica. Sem o
+    episódio (b) o GA otimiza só a estática e evolui ganhos frouxos que não
+    recuperam o chute do usuário no servidor (regressão observada: θ_final
+    −0.19 com o critério do estudo em 0.15).
+    """
+    passos_total = total or int(round(HORIZONTE / DT))
+    estatica = _custo_episodio(ganhos, ESTADO0, passos_total)
+    chutado = _custo_episodio(ganhos, [0.0, IMPULSO_AO_VIVO, 0.0, 0.0], passos_total)
+    return (estatica + chutado) / 2.0
 
 
 def avaliar_vetor(vetor, total=None):

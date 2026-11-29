@@ -8,7 +8,7 @@ import type { Amostra, EstadoDuplo, PainelEstado, TreinoPayload } from '../tipos
 
 const PAINEL_CONFIG = [
   { chave: 'LQR', nome: 'LQR', cor: '#6fc286', selo: 'treino: Riccati (solução direta)' },
-  { chave: 'PD_EVOLUTIVO', nome: 'PD_EVOLUTIVO', cor: '#b58ee8', selo: 'treino: GA · 2 estágios · 2257 → 6.09' },
+  { chave: 'PD_EVOLUTIVO', nome: 'PD_EVOLUTIVO', cor: '#b58ee8', selo: 'treino: GA · 2 estágios · 14548 → 7.56' },
 ];
 
 export function VisaoDupla(props: { treino: TreinoPayload | null }) {

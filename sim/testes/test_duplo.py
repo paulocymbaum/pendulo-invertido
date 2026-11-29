@@ -4,7 +4,7 @@ import numpy as np
 
 from controle.lqr_duplo import LqrDuploPolicy
 from fisica.duplo import DT, energia, limitar_forca, passo_rk4
-from treino.evolucao_duplo import PD_EVOLUIDO_DUPLO, evoluir_duplo
+from treino.evolucao_duplo import LIMITES_DUPLO, PD_EVOLUIDO_DUPLO, evoluir_duplo
 
 
 def test_determinismo():
@@ -64,7 +64,7 @@ def test_lqr_recupera_impulso_no_carrinho():
 def test_ga_estagio1_reproduz_o_melhor_conhecido():
     """Guard-rail: o estágio 1 (defaults) reproduz o melhor conhecido (determinístico)."""
     melhor, _ = evoluir_duplo()
-    esperado = [13.45, 3.06, 206.43, 31.43, -255.45, 120.0]
+    esperado = [23.87, -16.2, -626.52, -36.02, 1894.72, 215.27]
     assert [round(g, 2) for g in melhor] == esperado
 
 
@@ -76,3 +76,12 @@ def test_pd_evoluido_estabiliza_o_duplo():
         estado = passo_rk4(estado, politica.acao(estado), DT)
     assert abs(float(estado[2])) < 0.05
     assert abs(float(estado[4])) < 0.05
+
+
+def test_pd_evoluido_nao_satura_nos_limites():
+    """Nenhum gene do ótimo pode ficar COLADO no limite do GA: gene == bound é
+    sinal de caixa de busca apertada — o comparativo GA×LQR fica viciado quando
+    o ótimo real está fora dos limites (foi exatamente o caso: kθ1/−400, kθ2/500,
+    kθ2d/120)."""
+    for gene, (minimo, maximo) in zip(PD_EVOLUIDO_DUPLO, LIMITES_DUPLO):
+        assert minimo < gene < maximo

@@ -12,7 +12,7 @@ import numpy as np
 
 from controle.lqr_duplo import LqrDuploPolicy
 from fisica.duplo import DT, HORIZONTE, limitar_forca, passo_rk4
-from treino.evolucao_duplo import PD_EVOLUIDO_DUPLO, PD_NAIVO, avaliar_duplo
+from treino.evolucao_duplo import ESTAGIO1_EVOLUIDO_DUPLO, PD_EVOLUIDO_DUPLO, PD_NAIVO, avaliar_duplo
 
 DESTINO = Path(__file__).resolve().parents[1] / "web" / "public" / "trajetorias-duplo"
 
@@ -21,7 +21,7 @@ FASES = [
     (
         "estagio1",
         "estágio 1 — melhor da corrida (pop 10 · 10 ger): segura alguns segundos e cai",
-        [13.45, 3.06, 206.43, 31.43, -255.45, 120.0],
+        list(ESTAGIO1_EVOLUIDO_DUPLO),
     ),
     ("estagio2", "estágio 2 — melhor final do GA: estabiliza em pé", list(PD_EVOLUIDO_DUPLO)),
 ]
