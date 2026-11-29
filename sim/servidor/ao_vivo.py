@@ -21,7 +21,9 @@ import numpy as np
 from controle.lqr_duplo import LqrDuploPolicy, SemControleDuplo, ganhos_lqr
 from controle.politicas import PidPolicy
 from fisica.dinamica import DT, limitar_forca, passo_rk4
-from fisica.duplo import DT as DT_DUPLO, passo_rk4 as passo_rk4_duplo
+from fisica.duplo import DT as DT_DUPLO
+from fisica.duplo import limitar_forca as limitar_forca_duplo
+from fisica.duplo import passo_rk4 as passo_rk4_duplo
 from treino.evolucao import (
     CUSTO_MELHOR_PID,
     CUSTO_SEMENTE_PID,
@@ -42,6 +44,9 @@ from treino.evolucao_duplo import (
 PORTA = 8765
 PERTURB_MAX = 2.0  # m/s, saturacao do impulso por comando (poka-yoke)
 
+# Cache do payload /api/treino (determinístico — computado na primeira chamada).
+_TREINO_CACHE = None
+
 
 class SimulacaoAoVivo:
     """Estado dos dois eixos + politica por eixo. passo() e puro e testavel
@@ -49,8 +54,9 @@ class SimulacaoAoVivo:
     Politica: ganhos EVOLUIDOS do estudo (mais robustos a perturbacao forte)."""
 
     def __init__(self, ganhos=None):
+        ganhos_efetivos = ganhos if ganhos is not None else MELHOR_EVOLUIDO
         self.lock = threading.Lock()
-        self.politicas = {"x": PidPolicy(**(ganhos or MELHOR_EVOLUIDO)), "y": PidPolicy(**(ganhos or MELHOR_EVOLUIDO))}
+        self.politicas = {"x": PidPolicy(**ganhos_efetivos), "y": PidPolicy(**ganhos_efetivos)}
         self.reiniciar()
 
     def reiniciar(self):
@@ -125,10 +131,10 @@ class ComparativoDuplo:
                 estado[1] += float(np.clip(float(impulso), -PERTURB_MAX, PERTURB_MAX))
 
     def passo(self):
-        """Um passo RK4 dos três episódios (mesma ordem, mesmo t)."""
+        """Um passo RK4 dos três episódios (mesma ordem, mesmo t); força saturada na PLANTA."""
         with self.lock:
             for i, (_, politica) in enumerate(self.episodios):
-                forca = politica.acao(self.estados[i])
+                forca = limitar_forca_duplo(politica.acao(self.estados[i]))
                 self.forcas[i] = forca
                 self.estados[i] = passo_rk4_duplo(self.estados[i], forca, DT_DUPLO)
             self.t += DT_DUPLO
@@ -159,11 +165,19 @@ def treino_json():
     """Payload de TREINAMENTO para a visão comparativa: curvas do GA e ganhos.
 
     PID (1 eixo): histórico canônico (18 gerações, semente canônica → melhor evoluído).
-    DUPLO: histórico combinado dos 2 estágios (semente com sinal invertido → melhor) +
+    DUPLO: histórico do ESTÁGIO 2 (25 gerações; o estágio 1 não entra no gráfico) +
     ganhos de referência (LQR) para a tabela de diferenças.
+
+    Cache por processo: tudo é determinístico (constantes do estudo + Riccati),
+    então o episódio de referência do LQR é avaliado uma única vez — cada GET
+    devolve o mesmo payload sem recomputar 400 passos de RK4 com diferenças
+    finitas.
     """
+    global _TREINO_CACHE
+    if _TREINO_CACHE is not None:
+        return _TREINO_CACHE
     vetor_lqr = [float(g) for g in np.asarray(ganhos_lqr()).reshape(-1)]
-    return {
+    _TREINO_CACHE = {
         "esquema": "treino",
         "versao": 1,
         "pid": {
@@ -191,6 +205,7 @@ def treino_json():
             "lqr_custo": round(avaliar_duplo(vetor_lqr), 4),
         },
     }
+    return _TREINO_CACHE
 
 
 class HandlerApi(BaseHTTPRequestHandler):
@@ -249,39 +264,48 @@ class HandlerApi(BaseHTTPRequestHandler):
         print(f"[api] {formato % args}")
 
 
+def laco_tempo_real(passo, dt, extras_maximos=5):
+    """Repete `passo()` no ritmo do relógio de parede, com recuperação de atraso.
+
+    Mesmo esquema para TODAS as simulações ao vivo (antes só o comparativo duplo
+    tinha recuperação e o laço 1D acumulava drift): mantém um deadline e, se o
+    passo custar mais que `dt`, dá passos extras limitados para `t` alcançar o
+    tempo real. Exceção numérica NÃO mata a thread (o serviço segue do estado
+    atual e o erro fica registrado — antes a simulação congelava em silêncio).
+    """
+    proximo = time.monotonic()
+    while True:
+        try:
+            passo()
+        except Exception as erro:  # thread de serviço: registra e segue, nunca morre calado
+            print(f"[api] passo falhou (simulacao segue do estado atual): {erro!r}")
+            proximo = time.monotonic() + dt
+            time.sleep(dt)
+            continue
+        proximo += dt
+        atraso = time.monotonic() - proximo
+        extras = min(int(atraso / dt) + 1, extras_maximos) if atraso > 0.0 else 0
+        for _ in range(extras):
+            try:
+                passo()
+            except Exception as erro:  # idem: abandona o lote extra deste ciclo
+                print(f"[api] passo extra falhou: {erro!r}")
+                break
+        proximo += extras * dt
+        agora = time.monotonic()
+        if proximo <= agora:
+            proximo = agora + dt
+        time.sleep(max(0.002, proximo - agora))
+
+
 def main():
     simulacao = SimulacaoAoVivo()
     comparativo = ComparativoDuplo()
     HandlerApi.simulacao = simulacao
     HandlerApi.comparativo = comparativo
 
-    def laco_tempo_real():
-        while True:
-            inicio = time.monotonic()
-            simulacao.passo()
-            gasto = time.monotonic() - inicio
-            time.sleep(max(0.0, DT - gasto))
-
-    def laco_comparativo():
-        """Relógio de parede COM recuperação: se o passo custar mais que DT_DUPLO
-        (3 episódios × RK4 × FD), dá passos extras limitados para o t acompanhar
-        o tempo real. Mesmo dt e mesmo RK4 — a física não muda."""
-        proximo = time.monotonic()
-        while True:
-            comparativo.passo()
-            proximo += DT_DUPLO
-            atraso = time.monotonic() - proximo
-            extras = min(int(atraso / DT_DUPLO) + 1, 5) if atraso > 0.0 else 0
-            for _ in range(extras):
-                comparativo.passo()
-            proximo += extras * DT_DUPLO
-            agora = time.monotonic()
-            if proximo <= agora:
-                proximo = agora + DT_DUPLO
-            time.sleep(max(0.002, proximo - agora))
-
-    threading.Thread(target=laco_tempo_real, daemon=True).start()
-    threading.Thread(target=laco_comparativo, daemon=True).start()
+    threading.Thread(target=laco_tempo_real, args=(simulacao.passo, DT), daemon=True).start()
+    threading.Thread(target=laco_tempo_real, args=(comparativo.passo, DT_DUPLO), daemon=True).start()
     print(f"API ao vivo em http://127.0.0.1:{PORTA} (2 eixos + 2 hastes duplo, dt {DT}s)")
     ThreadingHTTPServer(("127.0.0.1", PORTA), HandlerApi).serve_forever()
 

@@ -10,7 +10,7 @@ elitismo — nunca fica pior que o ponto de partida.
 import numpy as np
 
 from controle.lqr_duplo import LqrDuploPolicy
-from fisica.duplo import DT, HORIZONTE, passo_rk4
+from fisica.duplo import DT, HORIZONTE, limitar_forca, passo_rk4
 from treino import genetico
 
 GENES_DUPLO = ("kx", "kxd", "kth1", "kth1d", "kth2", "kth2d")
@@ -45,7 +45,11 @@ def para_politica(genes):
 
 
 def avaliar_duplo(vetor, total=None):
-    """Custo do episódio do duplo (MENOR é melhor): quedas + erros + esforço."""
+    """Custo do episódio do duplo (MENOR é melhor): quedas + erros + esforço.
+
+    Força saturada na PLANTA (poka-yoke físico), igual ao servidor ao vivo —
+    o limite não depende de a política lembrar de saturar.
+    """
     passos_total = total or int(round(HORIZONTE / DT))
     politica = para_politica(vetor)
     estado = np.array(ESTADO_INICIAL_DUPLO)
@@ -53,7 +57,7 @@ def avaliar_duplo(vetor, total=None):
     soma_forca = 0.0
     caiu = False
     for _ in range(passos_total):
-        forca = politica.acao(estado)
+        forca = limitar_forca(politica.acao(estado))
         soma_theta += abs(float(estado[2])) + abs(float(estado[4]))
         soma_forca += abs(float(forca))
         estado = passo_rk4(estado, forca, DT)
@@ -72,7 +76,9 @@ def avaliar_duplo(vetor, total=None):
 
 
 def semente_naive():
-    """Semente ingênua de PD (mesmos sinais do LQR, ~70% da magnitude)."""
+    """Semente ingênua de PD: magnitudes plausíveis, porém com o sinal de kθ1
+    INVERTIDO (empurra na direção da queda) — o GA precisa aprender sinais E
+    magnitudes do zero (ver comentário de PD_NAIVO)."""
     return list(PD_NAIVO)
 
 

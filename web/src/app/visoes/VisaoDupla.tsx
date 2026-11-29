@@ -19,18 +19,25 @@ export function VisaoDupla(props: { treino: TreinoPayload | null }) {
 
   useEffect(() => {
     let vivo = true;
+    let emVoo = false;
     const buscar = async (): Promise<void> => {
-      const dados = await puxarJson<EstadoDuplo>('/api/duplo/estado');
-      if (!vivo) return;
-      for (const painel of dados.painel) {
-        const lista = registros.current[painel.politica] || [];
-        lista.push({ t: dados.t, th1: painel.th1, th2: painel.th2, x: painel.x });
-        if (lista.length > 600) lista.shift();
-        registros.current[painel.politica] = lista;
-        ultimos.current[painel.politica] = painel;
+      if (emVoo) return; // serializa o poll: resposta antiga nunca sobrescreve estado novo
+      emVoo = true;
+      try {
+        const dados = await puxarJson<EstadoDuplo>('/api/duplo/estado');
+        if (!vivo) return;
+        for (const painel of dados.painel) {
+          const lista = registros.current[painel.politica] || [];
+          lista.push({ t: dados.t, th1: painel.th1, th2: painel.th2, x: painel.x });
+          if (lista.length > 600) lista.shift();
+          registros.current[painel.politica] = lista;
+          ultimos.current[painel.politica] = painel;
+        }
+        tempoRef.current = dados.t;
+        setStatus('ao vivo · 2 algoritmos · o mesmo impulso para ambos');
+      } finally {
+        emVoo = false;
       }
-      tempoRef.current = dados.t;
-      setStatus('ao vivo · 2 algoritmos · o mesmo impulso para ambos');
     };
     const temporizador = setInterval(() => {
       buscar().catch((erro) => {
@@ -61,7 +68,7 @@ export function VisaoDupla(props: { treino: TreinoPayload | null }) {
     <section>
       <BarraControles status={status}>
         <BotaoPerturbar aoPerturbar={aoArrastar} />
-        <button onClick={aoReiniciar}>↺ reiniciar os três</button>
+        <button onClick={aoReiniciar}>↺ reiniciar</button>
       </BarraControles>
       <div className="painel-grid">
         {PAINEL_CONFIG.map((config) => (

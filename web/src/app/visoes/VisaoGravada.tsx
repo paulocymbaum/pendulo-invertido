@@ -13,12 +13,6 @@ const CONFIG = [
   { arquivo: 'sem_controle', nome: 'SEM_CONTROLE', cor: '#e0705e' },
 ];
 
-interface TelaPainel {
-  ctx: CanvasRenderingContext2D;
-  hud: HTMLElement;
-  cor: string;
-}
-
 function estadoNoTempo(traj: Trajetoria, t: number): { x: number; theta: number } {
   const passos = traj.passos;
   const dt = traj.meta.dt;
@@ -37,28 +31,34 @@ interface TelaPainel {
   cor: string;
 }
 
-function montarCartoes(raiz: HTMLElement, trajetorias: Trajetoria[], paineis: Array<TelaPainel>): number {
+function montarCartoes(raiz: HTMLElement, trajetorias: Trajetoria[]): { paineis: Array<TelaPainel>; duracao: number } {
   raiz.innerHTML = '';
+  const paineis: Array<TelaPainel> = [];
   const maior = Math.max(...trajetorias.map((t) => t.passos[t.passos.length - 1].t));
-  CONFIG.forEach((config, i) => {
+  CONFIG.forEach((config) => {
     const cartao = document.createElement('div');
     cartao.className = 'cartao';
     const titulo = document.createElement('h2');
     titulo.textContent = config.nome;
     const canvas = document.createElement('canvas');
-    canvas.width = 640;
-    canvas.height = 300;
+    // HiDPI (mesmo esquema do useCanvasHiDPI): resolução interna = CSS × fator, desenho em px CSS.
+    const fator = Math.max(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(640 * fator);
+    canvas.height = Math.round(300 * fator);
+    canvas.style.width = '640px';
+    canvas.style.height = '300px';
     const hud = document.createElement('div');
     hud.className = 'hud';
     cartao.appendChild(titulo);
     cartao.appendChild(canvas);
     cartao.appendChild(hud);
     raiz.appendChild(cartao);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error(`sem contexto 2d para ${config.nome}`);
-    paineis.push({ ctx, hud, cor: config.cor });
+    const ctx2d = canvas.getContext('2d');
+    if (!ctx2d) throw new Error(`sem contexto 2d para ${config.nome}`);
+    ctx2d.setTransform(fator, 0, 0, fator, 0, 0);
+    paineis.push({ ctx: ctx2d, hud, cor: config.cor });
   });
-  return maior;
+  return { paineis, duracao: maior };
 }
 
 function desenharQuadroGravado(
@@ -108,7 +108,11 @@ export function VisaoGravada(props: { treino: TreinoPayload | null }) {
     if (!trajetorias) return;
     const raiz = raizRef.current;
     if (!raiz) return;
-    duracaoRef.current = montarCartoes(raiz, trajetorias, paineisRef.current);
+    // array NOVO a cada montagem: painéis de montagens anteriores (canvas fora do
+    // DOM) nunca sobrevivem no ref — desenharQuadroGravado sempre pega os atuais.
+    const { paineis, duracao } = montarCartoes(raiz, trajetorias);
+    paineisRef.current = paineis;
+    duracaoRef.current = duracao;
     let parado = false;
     const quadro = (ms: number): void => {
       if (parado) return;

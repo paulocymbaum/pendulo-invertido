@@ -14,6 +14,9 @@ from controle.politicas import politicas_padrao
 from fisica.dinamica import DT, HORIZONTE, limitar_forca, passo_rk4
 
 ESTADO0 = np.array([0.0, 0.0, 0.2, 0.0])  # perturbacao inicial: 0.2 rad da upright
+# Metadado de reprodutibilidade exigido pelo contrato (meta.seed): as políticas
+# atuais são determinísticas, mas o campo garante o mesmo JSON para métodos
+# estocásticos futuros (MPC estocástico, REDE_NEURAL com dataset embaralhado).
 SEED = 42
 RAIZ = Path(__file__).resolve().parents[2]
 PASTA_SAIDA = RAIZ / "web" / "public" / "trajetorias"

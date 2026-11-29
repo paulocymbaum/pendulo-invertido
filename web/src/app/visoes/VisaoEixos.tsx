@@ -25,11 +25,18 @@ export function VisaoEixos() {
 
   useEffect(() => {
     let vivo = true;
+    let emVoo = false;
     const buscar = async (): Promise<void> => {
-      const dados = await puxarJson<EstadoEixos>('/api/estado');
-      if (!vivo) return;
-      setEstado(dados);
-      setStatus(`ao vivo · política ${dados.politica} nos dois eixos`);
+      if (emVoo) return; // serializa o poll: resposta antiga nunca sobrescreve estado novo
+      emVoo = true;
+      try {
+        const dados = await puxarJson<EstadoEixos>('/api/estado');
+        if (!vivo) return;
+        setEstado(dados);
+        setStatus(`ao vivo · política ${dados.politica} nos dois eixos`);
+      } finally {
+        emVoo = false;
+      }
     };
     const temporizador = setInterval(() => {
       buscar().catch((erro) => {
@@ -50,7 +57,7 @@ export function VisaoEixos() {
     let parado = false;
     const quadro = (): void => {
       if (parado) return;
-      desenharCenaEixos(ctx, estadoRef.current || undefined, arrastoRef.current);
+      desenharCenaEixos(ctx, LARGURA, ALTURA, estadoRef.current || undefined, arrastoRef.current);
       const atual = estadoRef.current;
       if (atual && hudRef.current) {
         const gx = ((atual.eixos.x.theta * 180) / Math.PI).toFixed(1);

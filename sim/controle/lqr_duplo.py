@@ -8,6 +8,7 @@ com a dinâmica, sem repetir a derivação à mão. CARE via scipy.
 import numpy as np
 from scipy.linalg import solve_continuous_are
 
+from controle.politicas import ControlPolicy
 from fisica.duplo import derivada, limitar_forca
 
 Q_DUPLO = np.diag([60.0, 12.0, 260.0, 12.0, 200.0, 10.0])
@@ -38,8 +39,9 @@ def ganhos_lqr(q_mat=Q_DUPLO, r_mat=R_DUPLO):
     return np.linalg.solve(r_mat, b.T @ s_matriz)
 
 
-class LqrDuploPolicy:
-    """Política linear u = -K (estado - referência), K pré-computado pelo LQR."""
+class LqrDuploPolicy(ControlPolicy):
+    """Política linear u = −K·estado (u = −K·(estado − referência) com referência nula),
+    K pré-computado pelo LQR — ou evoluído pelo GA (mesma interface ControlPolicy)."""
 
     nome = "LQR_DUPLO"
     descricao = "LQR na linearização da upright (Riccati via Hamiltoniano, numpy puro)."
@@ -51,11 +53,11 @@ class LqrDuploPolicy:
         return None
 
     def acao(self, estado):
-        erro = estado - np.zeros(6)
+        erro = np.asarray(estado, dtype=float)
         return limitar_forca(-float((self.K @ erro).item()))
 
 
-class SemControleDuplo:
+class SemControleDuplo(ControlPolicy):
     """Baseline comparativo do duplo: nenhum atuador (o duplo cai)."""
 
     nome = "SEM_CONTROLE"

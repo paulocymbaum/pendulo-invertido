@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 
 /** Liga arrasto horizontal num canvas e converte em impulso (−2…+2 m/s) ao soltar.
+ *  Usa POINTER events (mouse + toque em uma implementação só); touch-action none
+ *  impede a página de rolar durante o arrasto no toque.
  *  Implementação única usada por TODAS as visões ao vivo (gate de duplicação). */
 export function useArrastoImpulso(
   telaRef: RefObject<HTMLCanvasElement | null>,
@@ -16,12 +18,13 @@ export function useArrastoImpulso(
   useEffect(() => {
     const tela = telaRef.current;
     if (!tela) return;
-    const aoPressionar = (evento: MouseEvent): void => {
+    tela.style.touchAction = 'none';
+    const aoPressionar = (evento: PointerEvent): void => {
       ativoRef.current = true;
       inicioXRef.current = evento.clientX;
       arrastoRef.current = 0;
     };
-    const aoMover = (evento: MouseEvent): void => {
+    const aoMover = (evento: PointerEvent): void => {
       if (ativoRef.current) arrastoRef.current = evento.clientX - inicioXRef.current;
     };
     const aoSoltar = (): void => {
@@ -31,13 +34,13 @@ export function useArrastoImpulso(
       arrastoRef.current = 0;
       if (Math.abs(impulso) >= 0.05) soltoRef.current(impulso);
     };
-    tela.addEventListener('mousedown', aoPressionar);
-    window.addEventListener('mousemove', aoMover);
-    window.addEventListener('mouseup', aoSoltar);
+    tela.addEventListener('pointerdown', aoPressionar);
+    window.addEventListener('pointermove', aoMover);
+    window.addEventListener('pointerup', aoSoltar);
     return () => {
-      tela.removeEventListener('mousedown', aoPressionar);
-      window.removeEventListener('mousemove', aoMover);
-      window.removeEventListener('mouseup', aoSoltar);
+      tela.removeEventListener('pointerdown', aoPressionar);
+      window.removeEventListener('pointermove', aoMover);
+      window.removeEventListener('pointerup', aoSoltar);
     };
   }, [telaRef]);
 

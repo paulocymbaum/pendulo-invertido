@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { useCanvasHiDPI } from '../hooks/useCanvasHiDPI';
 
-/** Curva de treinamento ANIMADA: revela o custo por geração e pulsa no ponto final. */
+/** Curva de treinamento ANIMADA: revela o custo por geração e pulsa no ponto final.
+ *  O desenho pausa quando o card sai da viewport (IntersectionObserver) — o rAF
+ *  continua barato, mas o canvas deixa de ser redesenhado fora da tela. */
 export function GraficoTreinamento(props: {
   titulo: string;
   historico: number[];
@@ -15,19 +17,31 @@ export function GraficoTreinamento(props: {
   corRef.current = props.cor;
 
   useEffect(() => {
+    if (!ctx) return;
     let parado = false;
+    let visivel = true;
     let inicio = 0;
     const duracao = props.duracaoMs ?? 1400;
+    let observador: IntersectionObserver | null = null;
+    if (tela.current) {
+      observador = new IntersectionObserver((entradas) => {
+        visivel = entradas.some((entrada) => entrada.isIntersecting);
+      });
+      observador.observe(tela.current);
+    }
     const quadro = (ms: number): void => {
       if (parado) return;
-      if (inicio === 0) inicio = ms;
-      const progresso = Math.min(1, (ms - inicio) / duracao);
-      if (ctx) desenharCurva({ ctx, largura: 320, altura: 96, hist: historicoRef.current, cor: corRef.current, progresso });
+      if (visivel) {
+        if (inicio === 0) inicio = ms;
+        const progresso = Math.min(1, (ms - inicio) / duracao);
+        desenharCurva({ ctx, largura: 320, altura: 96, hist: historicoRef.current, cor: corRef.current, progresso });
+      }
       requestAnimationFrame(quadro);
     };
     requestAnimationFrame(quadro);
     return () => {
       parado = true;
+      observador?.disconnect();
     };
   }, [ctx, props.duracaoMs]);
 

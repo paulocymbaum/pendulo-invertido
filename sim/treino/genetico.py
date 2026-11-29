@@ -12,10 +12,16 @@ CONFIG_PADRAO = {"pop": 10, "geracoes": 10, "seed": 42, "sigma": 0.12, "elite": 
 
 
 def padrao_config(config):
-    """Defaults do GA; overrides por chave (pop/geracoes/seed/sigma/elite/semente)."""
+    """Defaults do GA; overrides por chave (pop/geracoes/seed/sigma/elite/semente).
+
+    Falha aberta: `pop` < 3 derruba o torneio sem reposição — erro claro aqui,
+    não dentro de gerações de evolução.
+    """
     base = dict(CONFIG_PADRAO)
     base["semente"] = None
     base.update(config or {})
+    if base["pop"] < 3:
+        raise ValueError(f"pop deve ser >= 3 para o torneio sem reposicao (recebido {base['pop']})")
     return base
 
 
@@ -49,6 +55,18 @@ def torneio(populacao, custos, rng, tamanho=3):
     return populacao[vencedor]
 
 
+def resolver_semente(config_semente, limites):
+    """Semente do config validada (None = indivíduo aleatório com RNG próprio,
+    sequência fixa e independente do RNG principal)."""
+    if config_semente is None:
+        return aleatorio(np.random.default_rng(0), limites)
+    if len(config_semente) != len(limites):
+        raise ValueError(
+            f"semente tem {len(config_semente)} genes; esperados {len(limites)} (um por limite)"
+        )
+    return list(config_semente)
+
+
 def evoluir(limites, avaliar, config=None, verboso=False):
     """Roda o GA e devolve (melhor_genes, historico_do_melhor_custo_por_geracao).
 
@@ -56,7 +74,7 @@ def evoluir(limites, avaliar, config=None, verboso=False):
     e o elitismo GARANTE que o resultado nunca é pior que ele).
     """
     c = padrao_config(config)
-    semente = c["semente"] or aleatorio(np.random.default_rng(0), limites)
+    semente = resolver_semente(c["semente"], limites)
     rng = np.random.default_rng(c["seed"])
     populacao = [list(semente)] + [aleatorio(rng, limites) for _ in range(c["pop"] - 1)]
     historico = []

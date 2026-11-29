@@ -1,4 +1,5 @@
 export function fmt(v: number, d = 2): string {
+  if (!Number.isFinite(v)) return '—'; // NaN/∞ (ex.: API degradada) nunca vira texto quebrado
   return v.toFixed(d).replace('.', ',');
 }
 
