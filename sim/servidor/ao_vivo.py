@@ -381,7 +381,13 @@ def main():
     threading.Thread(target=laco_tempo_real, args=(comparativo.passo, DT_DUPLO), daemon=True).start()
     threading.Thread(target=laco_tempo_real, args=(aprendizado.passo, DT_APRENDER), daemon=True).start()
     print(f"API ao vivo em http://127.0.0.1:{PORTA} (duplo: REDE_NEURAL · LQR · PD_EVOLUTIVO · SEM_CONTROLE | didático: P·PI·PD·PID)")
-    ThreadingHTTPServer(("127.0.0.1", PORTA), HandlerApi).serve_forever()
+    try:
+        ThreadingHTTPServer(("127.0.0.1", PORTA), HandlerApi).serve_forever()
+    except OSError as erro:
+        raise SystemExit(
+            f"porta {PORTA} já ocupada — provavelmente um servidor ANTIGO ficou rodando. "
+            "Encerre-o (ou reinicie `node dev.mjs`) e tente de novo."
+        ) from erro
 
 
 if __name__ == "__main__":

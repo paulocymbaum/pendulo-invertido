@@ -67,6 +67,24 @@ def test_treino_json_traz_os_quatro_custos_na_mesma_metrica():
     assert duplo["pd_naivo_custo"] > duplo["pd_evoluido_custo"], "o GA deve melhorar a semente"
 
 
+def test_rede_neural_responde_a_perturbacao():
+    """Regressão do bug 'RN não responde': o MESMO impulso muda o estado da REDE_NEURAL
+    e sua trajetória diverge do SEM_CONTROLE (a política reage ao novo estado)."""
+    comparativo = ComparativoDuplo()
+
+    def rn(painel):
+        return [p for p in painel if p["politica"] == "REDE_NEURAL"][0]
+
+    comparativo.perturbar(1.5)
+    for _ in range(40):
+        comparativo.passo()
+    painel = comparativo.estado_json()["painel"]
+    rn_depois = rn(painel)
+    sem_depois = [p for p in painel if p["politica"] == "SEM_CONTROLE"][0]
+    assert abs(rn_depois["th1"] - rn_depois["th2"]) > 0.001, "a RN deve reagir ao impulso"
+    assert rn_depois["th1"] != sem_depois["th1"], "RN e SEM_CONTROLE devem divergir"
+
+
 def test_treino_json_e_deterministico_no_cache():
     """O cache por processo devolve o MESMO payload (sem recomputar RK4 por GET)."""
     assert treino_json() is treino_json()

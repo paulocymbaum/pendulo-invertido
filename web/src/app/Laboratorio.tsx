@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ErrorBoundary } from './componentes/ErrorBoundary';
 import { puxarJson } from './api';
 import { NavegacaoCasos } from './componentes/NavegacaoCasos';
 import { VisaoAprender } from './visoes/VisaoAprender';
@@ -19,11 +20,11 @@ export function Laboratorio() {
   }, []);
 
   return (
-    <>
+    <ErrorBoundary>
       <NavegacaoCasos caso={caso} aoEscolher={setCaso} />
       {caso === 'aprender' && <VisaoAprender />}
       {caso === 'duplo' && <VisaoDupla treino={treino} />}
       {caso === 'comparativo' && <VisaoComparativo treino={treino} aoEscolher={setCaso} />}
-    </>
+    </ErrorBoundary>
   );
 }
