@@ -35,8 +35,6 @@ export function PainelAlgoritmo(props: PainelAlgoritmoProps) {
   const hudRef = useRef<HTMLDivElement>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
-  const ativoRef = useRef(false);
-  const inicioXRef = useRef(0);
   const arrastoRef = useArrastoImpulso(telaPendulo, (impulso) => propsRef.current.aoArrastar(impulso));
   const cameraRef = useRef<Camera>({ escala: 90, pivoY: 195 });
 
