@@ -188,26 +188,28 @@ def custos_canonicos():
     return custo_inicial, custo_melhor
 
 
-def exportar(pesos, historico):
+def exportar(pesos, historico, pasta=None):
     """Exporta REDE_NEURAL.json no contrato (partindo da perpendicular) + sidecar do treino.
 
     O enum do contrato já reserva `REDE_NEURAL` — nenhuma quebra de versão.
+    `pasta` opcional para testes (default: a pasta pública do frontend).
     """
     politica = RedeNeuralPolicy(pesos)
     politica.descricao = (
-        "MLP (4→32→9) treinada por aprendizado por reforço (DQN, sem rótulos) a partir "
-        f"da haste perpendicular: custo {historico[0]:.1f} → {historico[-1]:.2f}"
+        "MLP (4→32→9) treinada por aprendizado por reforço (Double-DQN, sem rótulos) a partir "
+        f"da haste perpendicular: custo robusto {historico[0]:.1f} → {min(historico):.2f} (melhor)"
     )
     passos = rodar_episodio(politica, ESTADO0_PERPENDICULAR)
-    destino = exportar_trajetoria(politica, passos)
+    destino = exportar_trajetoria(politica, passos, pasta=pasta or PASTA_SAIDA)
     sidecar = {
         "estado0": ESTADO0_PERPENDICULAR,
         "custo_inicial": historico[0],
-        "custo_final": historico[-1],
+        "custo_final": min(historico),  # o publicado é o CHECKPOINT DO MELHOR, não o último episódio
         "historico": historico,
         "pesos": {chave: np.asarray(valor).tolist() for chave, valor in pesos.items()},
     }
-    caminho = PASTA_SAIDA / "rede_neural_treino.json"
+    pasta_final = pasta or PASTA_SAIDA
+    caminho = pasta_final / "rede_neural_treino.json"
     caminho.write_text(json.dumps(sidecar), encoding="utf-8")
     return destino, caminho
 

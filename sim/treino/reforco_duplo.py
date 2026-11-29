@@ -20,7 +20,6 @@ import numpy as np
 from controle.rede import ESCALAS_DUPLO, RedeNeuralDuploPolicy
 from fisica.duplo import DT, F_MAX, passo_rk4
 from treino import dqn_base
-from treino import dqn_base
 from treino.dqn_base import (
     carregar_checkpoint,
 )
@@ -224,10 +223,10 @@ def main():
     pesos, historico, custo_melhor, custo_inicial, parou_por_estabilidade = treinar(verboso=True)
     checkpoint = {
         "esquema": "pesos_rede_duplo_canonica",
-        "versao": 1,
-        "algoritmo": "DQN",
+        "versao": 2,
+        "algoritmo": "Double-DQN",
         "seed": 7,
-        "condicao_inicial": "theta1 = theta2 = pi/2 (hastes perpendicular)",
+        "condicao_inicial": "theta1 = theta2 = pi/2 (perpendicular) ± perturbações de θ1",
         "custo_inicial": custo_inicial,
         "custo_melhor": custo_melhor,
         "historico": historico,
