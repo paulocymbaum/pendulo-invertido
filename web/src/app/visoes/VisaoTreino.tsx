@@ -7,17 +7,17 @@ import { desenharPainelDuplo, type Camera } from '../desenho/duplo';
 const FASES = [
   {
     arquivo: 'semente',
-    rotulo: 'fase 0 — semente do GA: PD com sinal INVERTIDO',
+    rotulo: 'geração 0 — semente do GA: PD com sinal INVERTIDO (cai e gira)',
     cor: '#e0705e',
   },
   {
     arquivo: 'estagio1',
-    rotulo: 'fase 1 — melhor do estágio 1: segura alguns segundos e cai',
+    rotulo: 'estágio 1 (gerações 1–10): segura em pé, mas com esforço quase saturado',
     cor: '#e8b84b',
   },
   {
     arquivo: 'estagio2',
-    rotulo: 'fase 2 — melhor do estágio 2: estabiliza em pé',
+    rotulo: 'estágio 2 (gerações 11–35): mesmo GA refinado — estável com 8× menos esforço',
     cor: '#6fc286',
   },
 ];
@@ -210,8 +210,11 @@ export function VisaoTreino() {
           <div className="progresso-fill" ref={progressoRef} />
         </div>
         <p className="dica">
-          custo desta fase: <b>{custoAtual === null ? '…' : custoAtual.toFixed(2)}</b> · cor = política da fase ·{' '}
-          {trajs ? trajs[faseIdx].meta.descricao : ''}
+          As fases NÃO são algoritmos diferentes: é o MESMO GA sem gradiente em 2 estágios — o
+          estágio 1 aprende a segurar a haste; o estágio 2 parte do melhor do 1 e aprende a segurar
+          com menos esforço (o custo penaliza o uso do atuador). · custo desta fase: <b>
+            {custoAtual === null ? '…' : custoAtual.toFixed(2)}
+          </b> · cor = política da fase · {trajs ? trajs[faseIdx].meta.descricao : ''}
         </p>
         <div className="fases-botoes">
           {FASES.map((fase, i) => (

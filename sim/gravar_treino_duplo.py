@@ -17,13 +17,17 @@ from treino.evolucao_duplo import ESTAGIO1_EVOLUIDO_DUPLO, PD_EVOLUIDO_DUPLO, PD
 DESTINO = Path(__file__).resolve().parents[1] / "web" / "public" / "trajetorias-duplo"
 
 FASES = [
-    ("semente", "geração 0 — semente do GA: PD com sinal INVERTIDO (não segura nada)", list(PD_NAIVO)),
+    ("semente", "geração 0 — semente do GA: PD com sinal INVERTIDO (cai e gira descontroladamente)", list(PD_NAIVO)),
     (
         "estagio1",
-        "estágio 1 — melhor da corrida (pop 10 · 10 ger): segura alguns segundos e cai",
+        "estágio 1 — melhor das gerações 1–10 (pop 10): segura em pé, porém com esforço quase saturado (custo 23.85)",
         list(ESTAGIO1_EVOLUIDO_DUPLO),
     ),
-    ("estagio2", "estágio 2 — melhor final do GA: estabiliza em pé", list(PD_EVOLUIDO_DUPLO)),
+    (
+        "estagio2",
+        "estágio 2 — melhor final (gerações 11–35, partindo do estágio 1): mesmo GA refinado, estável com 8× menos esforço (custo 7.56)",
+        list(PD_EVOLUIDO_DUPLO),
+    ),
 ]
 
 
