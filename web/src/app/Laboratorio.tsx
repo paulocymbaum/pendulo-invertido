@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { puxarJson } from './api';
+import { ResumoAlgoritmos } from './componentes/ResumoAlgoritmos';
 import { NavegacaoCasos } from './componentes/NavegacaoCasos';
 import { PainelGanhos } from './componentes/PainelGanhos';
 import { VisaoDupla } from './visoes/VisaoDupla';
@@ -18,6 +19,7 @@ function SecoesDeTreino(props: { caso: Caso; treino: TreinoPayload | null }) {
         : 'PID_EVOLUTIVO: GA sem gradiente recalculando os 5 hiperparâmetros do PID (semente canônica).';
   return (
     <>
+      <ResumoAlgoritmos caso={props.caso} treino={props.treino} />
       <section className="cartao ganhos">
         <h3>Treinamento — avanço do GA por modelo</h3>
         <p className="dica">{texto}</p>

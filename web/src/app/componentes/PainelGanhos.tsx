@@ -1,3 +1,4 @@
+import { fmt, pctReducao } from '../fmt';
 import type { Ganhos, TreinoPayload } from '../tipos';
 
 const LINHAS_PID: Array<{ rotulo: string; chave: string }> = [
@@ -37,22 +38,27 @@ function SecaoPid(props: { ganhos: Ganhos; melhores: Ganhos; custos: { custo_sem
         <thead>
           <tr>
             <th>ganho</th>
-            <th>semente canônica</th>
-            <th>melhor evoluído (GA)</th>
+            <th><span className="chip" style={{ background: '#e0705e' }} />semente canônica</th>
+            <th><span className="chip" style={{ background: '#6fc286' }} />melhor evoluído (GA)</th>
           </tr>
         </thead>
         <tbody>
           {LINHAS_PID.map((linha) => (
             <tr key={linha.chave}>
               <td>{linha.rotulo}</td>
-              <td>{props.ganhos[linha.chave].toFixed(2)}</td>
-              <td>{props.melhores[linha.chave].toFixed(2)}</td>
+              <td className="numero">{fmt(props.ganhos[linha.chave])}</td>
+              <td className="numero">{fmt(props.melhores[linha.chave])}</td>
             </tr>
           ))}
           <tr>
             <td><b>custo do episódio</b></td>
-            <td>{props.custos.custo_semente.toFixed(2)}</td>
-            <td><b>{props.custos.custo_melhor.toFixed(2)}</b></td>
+            <td className="numero">{fmt(props.custos.custo_semente)}</td>
+            <td className="numero melhor">{fmt(props.custos.custo_melhor)}</td>
+          </tr>
+          <tr>
+            <td><b>Δ custo (GA)</b></td>
+            <td className="numero">—</td>
+            <td className="numero delta-bom">−{fmt(pctReducao(props.custos.custo_semente, props.custos.custo_melhor), 1)}%</td>
           </tr>
         </tbody>
       </table>
@@ -74,25 +80,37 @@ function SecaoDuplo(props: { duplo: TreinoPayload['duplo'] }) {
         <thead>
           <tr>
             <th>ganho</th>
-            <th>PD ingênuo (antes)</th>
-            <th>PD_EVOLUTIVO (GA)</th>
-            <th>LQR</th>
+            <th><span className="chip" style={{ background: '#e0705e' }} />PD ingênuo (antes)</th>
+            <th><span className="chip" style={{ background: '#b58ee8' }} />PD_EVOLUTIVO (GA)</th>
+            <th><span className="chip" style={{ background: '#6fc286' }} />LQR</th>
           </tr>
         </thead>
         <tbody>
           {linhas.map((linha) => (
             <tr key={linha.rotulo}>
               <td>{linha.rotulo}</td>
-              <td>{linha.ingenuo.toFixed(2)}</td>
-              <td>{linha.evoluido.toFixed(2)}</td>
-              <td>{linha.lqr.toFixed(2)}</td>
+              <td className="numero">{fmt(linha.ingenuo)}</td>
+              <td className="numero">{fmt(linha.evoluido)}</td>
+              <td className="numero">{fmt(linha.lqr)}</td>
             </tr>
           ))}
           <tr>
             <td><b>custo do episódio</b></td>
-            <td>{props.duplo.pd_naivo_custo.toFixed(2)}</td>
-            <td><b>{props.duplo.pd_evoluido_custo.toFixed(2)}</b></td>
-            <td>{props.duplo.lqr_custo.toFixed(2)}</td>
+            <td className="numero">{fmt(props.duplo.pd_naivo_custo)}</td>
+            <td className="numero melhor">{fmt(props.duplo.pd_evoluido_custo)}</td>
+            <td className="numero">{fmt(props.duplo.lqr_custo)}</td>
+          </tr>
+          <tr>
+            <td><b>Δ custo vs ingênuo</b></td>
+            <td className="numero">—</td>
+            <td className="numero delta-bom">−{fmt(pctReducao(props.duplo.pd_naivo_custo, props.duplo.pd_evoluido_custo), 1)}%</td>
+            <td className="numero delta-bom">−{fmt(pctReducao(props.duplo.pd_naivo_custo, props.duplo.lqr_custo), 1)}%</td>
+          </tr>
+          <tr>
+            <td><b>veredicto</b></td>
+            <td>cai e gira</td>
+            <td className="melhor">estabiliza</td>
+            <td>estabiliza</td>
           </tr>
         </tbody>
       </table>
