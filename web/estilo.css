@@ -23,3 +23,19 @@ a { color: #6aa9e8; }
 .progresso-fill { height: 100%; width: 0%; background: #e8b84b; transition: width 0.12s linear; }
 .fases-botoes { display: flex; gap: 8px; margin-top: 10px; }
 .fases-botoes .ativa { background: #2a3a52; border-color: #e8b84b; color: #e8b84b; }
+
+.resumo-algs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 10px; }
+.resumo-alg { background: #191c25; border: 1px solid #2a2e3a; border-left: 3px solid #6aa9e8; border-radius: 8px; padding: 12px 14px; }
+.resumo-topo { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.chip { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; vertical-align: -1px; }
+.custo-grande { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.rotulo-mini { color: #79808d; font-size: 0.72rem; letter-spacing: 0.04em; text-transform: uppercase; margin: 2px 0 10px; }
+.rotulo-mini.metodo { margin-top: 10px; }
+.badge-status { display: inline-block; background: #232838; border: 1px solid #3a4052; border-radius: 999px; padding: 2px 10px; font-size: 0.75rem; color: #b8bfcc; margin-bottom: 10px; }
+.delta-bom { color: #6fc286; font-weight: 600; font-size: 0.85rem; margin-bottom: 8px; }
+.delta-neutro { color: #79808d; font-size: 0.8rem; margin-bottom: 8px; }
+.tabela tbody tr:nth-child(odd) td { background: rgba(255, 255, 255, 0.02); }
+.tabela tbody tr:hover td { background: rgba(106, 169, 232, 0.08); }
+.tabela .numero { text-align: right; font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.tabela .melhor { color: #6fc286; font-weight: 700; }
+.tabela .delta-bom { color: #6fc286; font-weight: 600; }
