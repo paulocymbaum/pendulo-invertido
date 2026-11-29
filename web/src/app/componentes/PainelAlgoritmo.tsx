@@ -6,6 +6,7 @@ import {
   desenharPainelDuplo,
   estadoInterpolado,
   type Amostra,
+  type Camera,
   type EstadoDesenho,
 } from '../desenho/duplo';
 import type { PainelEstado } from '../tipos';
@@ -37,7 +38,7 @@ export function PainelAlgoritmo(props: PainelAlgoritmoProps) {
   const ativoRef = useRef(false);
   const inicioXRef = useRef(0);
   const arrastoRef = useArrastoImpulso(telaPendulo, (impulso) => propsRef.current.aoArrastar(impulso));
-  const escalaRef = useRef(90);
+  const cameraRef = useRef<Camera>({ escala: 90, pivoY: 195 });
 
   useEffect(() => {
     let parado = false;
@@ -54,7 +55,7 @@ export function PainelAlgoritmo(props: PainelAlgoritmoProps) {
         const suave = estadoInterpolado(amostras, tAlvo);
         if (suave) estado = suave;
       }
-      if (ctxPendulo) desenharPainelDuplo(ctxPendulo, LARGURA, ALTURA_PENDULO, estado, atual.cor, escalaRef);
+      if (ctxPendulo) desenharPainelDuplo(ctxPendulo, LARGURA, ALTURA_PENDULO, estado, atual.cor, cameraRef);
       if (ctxGrafico) desenharGraficoAvanco(ctxGrafico, LARGURA, ALTURA_GRAFICO, amostras);
       if (hudRef.current && painel) {
         const g1 = ((painel.th1 * 180) / Math.PI).toFixed(1);

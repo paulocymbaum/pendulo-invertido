@@ -8,9 +8,14 @@ export interface Amostra {
   x: number;
 }
 
-export const ESCALA_V = 90; // escala MÁXIMA (px por metro) — o auto-zoom só reduz
+export const ESCALA_V = 90; // escala MÁXIMA (px por metro) — a câmera só reduz
 const COR_CARRINHO = '#6aa9e8';
 const COMPRIMENTO_HASTE = 0.8; // metros
+
+export interface Camera {
+  escala: number;
+  pivoY: number;
+}
 
 interface Geometria {
   largura: number;
@@ -21,27 +26,32 @@ interface Geometria {
   pivoY: number;
 }
 
-function geometria(largura: number, altura: number, deslocamento: number, escala: number): Geometria {
-  const chao = altura - 22;
-  const pivoY = chao - 0.14 * escala;
-  const bruto = largura / 2 + deslocamento * escala;
-  // Clamp APENAS visual (o HUD mostra o x real): o carrinho nunca sai da caixa.
-  const px = Math.min(largura - 18, Math.max(18, bruto));
-  return { largura, altura, chao, escala, px, pivoY };
+function geometria(largura: number, altura: number, deslocamento: number, camera: Camera, alcanceLateral: number): Geometria {
+  const chao = camera.pivoY + 0.14 * camera.escala;
+  // Clamp APENAS visual (o HUD mostra o x real): carrinho + alcance das hastes
+  // nunca saem da caixa — a folga lateral vem do próprio ajuste de câmera.
+  const bruto = largura / 2 + deslocamento * camera.escala;
+  const pxMinimo = 18 + alcanceLateral;
+  const pxMaximo = largura - 18 - alcanceLateral;
+  const px = Math.min(pxMaximo, Math.max(pxMinimo, bruto));
+  return { largura, altura, chao, escala: camera.escala, px, pivoY: camera.pivoY };
 }
 
-/** Escala que cabe na caixa para ESTA configuração (qualquer ângulo, inclusive queda). */
-function escalaParaCaber(largura: number, altura: number, th1: number, th2: number): number {
-  const alturaMax = Math.max(0, Math.cos(th1)) * COMPRIMENTO_HASTE + Math.max(0, Math.cos(th2)) * COMPRIMENTO_HASTE + 0.3;
-  const profundidadeMax =
+/** Câmera (escala + altura do pivô) que cabe na caixa para ESTA configuração.
+ *  Pivô DINÂMICO: fica baixo com o pêndulo em pé e sobe quando ele cai —
+ *  assim há sempre room acima E abaixo e a escala nunca desaba. */
+function cameraParaCaber(largura: number, altura: number, th1: number, th2: number): Camera {
+  const paraCima = Math.max(0, Math.cos(th1)) * COMPRIMENTO_HASTE + Math.max(0, Math.cos(th2)) * COMPRIMENTO_HASTE + 0.3;
+  const paraBaixo =
     Math.max(0, -Math.cos(th1)) * COMPRIMENTO_HASTE + Math.max(0, -Math.cos(th2)) * COMPRIMENTO_HASTE + 0.2;
-  const larguraMax =
-    Math.abs(Math.sin(th1)) * COMPRIMENTO_HASTE + Math.abs(Math.sin(th2)) * COMPRIMENTO_HASTE + 0.22;
-  const pivoY = altura - 22 - 0.14 * ESCALA_V;
-  const caberAltura = (pivoY - 14) / Math.max(0.1, alturaMax);
-  const caberProfundidade = (altura - 6 - pivoY) / Math.max(0.1, profundidadeMax);
-  const caberLargura = (largura / 2 - 16) / Math.max(0.1, larguraMax);
-  return Math.max(16, Math.min(ESCALA_V, caberAltura, caberProfundidade, caberLargura));
+  const paraLado = Math.abs(Math.sin(th1)) * COMPRIMENTO_HASTE + Math.abs(Math.sin(th2)) * COMPRIMENTO_HASTE + 0.24;
+  const escalaVertical = (altura - 20) / Math.max(0.1, paraCima + paraBaixo);
+  const escalaHorizontal = (largura / 2 - 16) / Math.max(0.1, paraLado);
+  const escala = Math.max(18, Math.min(ESCALA_V, escalaVertical, escalaHorizontal));
+  const faixaMinima = 14 + paraCima * escala;
+  const faixaMaxima = altura - 6 - paraBaixo * escala;
+  const pivoY = Math.min(faixaMaxima, Math.max(faixaMinima, (faixaMinima + faixaMaxima) / 2));
+  return { escala, pivoY };
 }
 
 export interface EstadoDesenho {
@@ -92,7 +102,7 @@ function desenharTrilho(ctx: CanvasRenderingContext2D, geo: Geometria): void {
   ctx.setLineDash([3, 3]);
   ctx.beginPath();
   ctx.moveTo(geo.px, geo.pivoY);
-  ctx.lineTo(geo.px, geo.pivoY - 1.6 * geo.escala - 10);
+  ctx.lineTo(geo.px, Math.max(8, geo.pivoY - 1.6 * geo.escala - 10));
   ctx.stroke();
   ctx.setLineDash([]);
 }
@@ -136,13 +146,15 @@ export function desenharPainelDuplo(
   altura: number,
   estado: EstadoDesenho | undefined,
   cor: string,
-  escalaRef: { current: number },
+  cameraRef: { current: Camera },
 ): void {
   const th1 = estado ? estado.th1 : 0;
   const th2 = estado ? estado.th2 : 0;
-  const alvo = escalaParaCaber(largura, altura, th1, th2);
-  escalaRef.current += (alvo - escalaRef.current) * 0.12;
-  const geo = geometria(largura, altura, estado ? estado.x : 0, escalaRef.current);
+  const alvo = cameraParaCaber(largura, altura, th1, th2);
+  cameraRef.current.escala += (alvo.escala - cameraRef.current.escala) * 0.18;
+  cameraRef.current.pivoY += (alvo.pivoY - cameraRef.current.pivoY) * 0.18;
+  const alcanceLateral = (Math.abs(Math.sin(th1)) + Math.abs(Math.sin(th2))) * COMPRIMENTO_HASTE * cameraRef.current.escala;
+  const geo = geometria(largura, altura, estado ? estado.x : 0, cameraRef.current, alcanceLateral);
   desenharTrilho(ctx, geo);
   desenharCorpo(ctx, geo, th1, th2, cor);
 }
