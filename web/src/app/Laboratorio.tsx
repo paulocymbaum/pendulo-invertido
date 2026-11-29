@@ -13,10 +13,10 @@ function SecoesDeTreino(props: { caso: Caso; treino: TreinoPayload | null }) {
   if (props.caso === 'eixos' || !props.treino) return null;
   const texto =
     props.caso === 'treino'
-      ? 'As fases animadas acima são simulações REAIS do MESMO treino determinístico (GA sem gradiente em 2 estágios): a semente com sinal invertido, o melhor do estágio 1 (segura com esforço quase saturado) e o melhor do estágio 2 (o mesmo GA refinado — estável com 8× menos esforço).'
+      ? 'Mesmo GA em 2 estágios: antes invertido → estágio 1 → estágio 2 — os dados completos estão na tabela da visão.'
       : props.caso === 'duplo'
-        ? 'PD_EVOLUTIVO: GA sem gradiente recalculando os 6 ganhos do feedback linear (2 estágios, semente com sinal invertido).'
-        : 'PID_EVOLUTIVO: GA sem gradiente recalculando os 5 hiperparâmetros do PID (semente canônica).';
+        ? 'PD_EVOLUTIVO: GA nos 6 ganhos do feedback linear (2 estágios, semente invertida).'
+        : 'PID_EVOLUTIVO: GA nos 5 hiperparâmetros do PID (semente canônica).';
   return (
     <>
       <ResumoAlgoritmos caso={props.caso} treino={props.treino} />

@@ -51,7 +51,7 @@ function SecaoPid(props: { ganhos: Ganhos; melhores: Ganhos; custos: { custo_sem
             </tr>
           ))}
           <tr>
-            <td><b>custo do episódio</b></td>
+            <td><b>custo do episódio — menor é melhor</b></td>
             <td className="numero">{fmt(props.custos.custo_semente)}</td>
             <td className="numero melhor">{fmt(props.custos.custo_melhor)}</td>
           </tr>
@@ -95,7 +95,7 @@ function SecaoDuplo(props: { duplo: TreinoPayload['duplo'] }) {
             </tr>
           ))}
           <tr>
-            <td><b>custo do episódio</b></td>
+            <td><b>custo do episódio — menor é melhor</b></td>
             <td className="numero">{fmt(props.duplo.pd_naivo_custo)}</td>
             <td className="numero melhor">{fmt(props.duplo.pd_evoluido_custo)}</td>
             <td className="numero">{fmt(props.duplo.lqr_custo)}</td>
@@ -121,26 +121,59 @@ function SecaoDuplo(props: { duplo: TreinoPayload['duplo'] }) {
 function Diferencas(props: { treino: TreinoPayload }) {
   const duplo = props.treino.duplo;
   const pid = props.treino.pid;
+  const linhas = [
+    {
+      algoritmo: 'SEM_CONTROLE',
+      comoTreina: 'sem atuador — referência do estudo',
+      veredicto: 'cai',
+      destaque: false,
+      delta: null as number | null,
+    },
+    {
+      algoritmo: 'LQR',
+      comoTreina: 'Riccati — solução direta, sem treino',
+      veredicto: 'estabiliza',
+      destaque: false,
+      delta: null,
+    },
+    {
+      algoritmo: 'PID_EVOLUTIVO (1 eixo)',
+      comoTreina: 'GA: evolui os 5 ganhos por tentativa e erro (sem gradientes)',
+      veredicto: 'estabiliza',
+      destaque: true,
+      delta: pctReducao(pid.custo_semente, pid.custo_melhor),
+    },
+    {
+      algoritmo: 'PD_EVOLUTIVO (duplo)',
+      comoTreina: 'mesmo GA nos 6 ganhos — 2 estágios',
+      veredicto: 'estabiliza',
+      destaque: true,
+      delta: pctReducao(duplo.custo_semente, duplo.custo_melhor),
+    },
+  ];
   return (
     <div>
       <h3>Diferenças entre os algoritmos</h3>
-      <ul>
-        <li>
-          <b>LQR</b>: ótimo local via Riccati (solução direta, sem iterações) — estabiliza com folga.
-        </li>
-        <li>
-          <b>PD_EVOLUTIVO (duplo)</b>: GA <i>sem gradiente</i> partindo de PD com <b>sinal invertido</b> — aprendeu
-          sinais e magnitudes (custo {duplo.custo_semente.toFixed(0)} → {duplo.custo_melhor.toFixed(2)} em 35 gerações,
-          2 estágios).
-        </li>
-        <li>
-          <b>PID_EVOLUTIVO (1 eixo)</b>: GA partindo da semente canônica (custo {pid.custo_semente.toFixed(2)} →{' '}
-          {pid.custo_melhor.toFixed(2)} em 18 gerações).
-        </li>
-        <li>
-          <b>SEM_CONTROLE</b>: baseline sem atuador — a queda que os controladores evitam.
-        </li>
-      </ul>
+      <table className="tabela">
+        <thead>
+          <tr>
+            <th>algoritmo</th>
+            <th>como chega no controle</th>
+            <th>veredicto</th>
+            <th className="numero">Δ custo vs ponto de partida</th>
+          </tr>
+        </thead>
+        <tbody>
+          {linhas.map((linha) => (
+            <tr key={linha.algoritmo}>
+              <td>{linha.algoritmo}</td>
+              <td>{linha.comoTreina}</td>
+              <td className={linha.veredicto === 'estabiliza' ? 'melhor' : ''}>{linha.veredicto}</td>
+              <td className="numero">{linha.delta === null ? '—' : `−${fmt(linha.delta, 1)}%`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

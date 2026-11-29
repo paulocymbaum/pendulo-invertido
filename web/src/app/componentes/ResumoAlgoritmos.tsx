@@ -82,7 +82,7 @@ function ColunaAlgCard(props: { coluna: ColunaAlg }) {
         <b>{c.nome}</b>
       </div>
       <div className="custo-grande">{fmt(c.custo)}</div>
-      <div className="rotulo-mini">custo do episódio</div>
+      <div className="rotulo-mini">custo do episódio — menor é melhor</div>
       {c.delta === null ? (
         <div className="delta-neutro">referência</div>
       ) : (
