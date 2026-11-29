@@ -1,4 +1,4 @@
-export type Caso = 'duplo' | 'comparativo';
+export type Caso = 'aprender' | 'duplo' | 'comparativo';
 
 export interface PainelEstado {
   politica: string;
@@ -46,5 +46,17 @@ export interface TreinoPayload {
   esquema: string;
   versao: number;
   duplo: TreinoDuplo;
+}
+
+export interface EstadoAprendizado {
+  esquema: string;
+  versao: number;
+  t: number;
+  politica: string;
+  ganhos: Record<string, number>;
+  theta: number;
+  omega: number;
+  torque: number;
+  termos: { p: number; i: number; d: number };
 }
 

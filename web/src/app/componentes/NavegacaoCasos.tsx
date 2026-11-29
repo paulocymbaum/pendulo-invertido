@@ -1,6 +1,7 @@
 import type { Caso } from '../tipos';
 
 const CASOS: Array<{ id: Caso; rotulo: string }> = [
+  { id: 'aprender', rotulo: 'Aprenda os controles — P · PI · PD · PID' },
   { id: 'duplo', rotulo: 'Duplo ao vivo — RN · LQR · PD' },
   { id: 'comparativo', rotulo: 'Comparativo de precisão' },
 ];

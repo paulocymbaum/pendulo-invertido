@@ -3,7 +3,13 @@ compartilhada e payload de treinamento com o custo da REDE_NEURAL."""
 
 import pytest
 
-from servidor.ao_vivo import PERTURB_MAX, ComparativoDuplo, treino_json
+from servidor.ao_vivo import (
+    GANHOS_APRENDER,
+    PERTURB_MAX,
+    ComparativoDuplo,
+    SimulacaoAprendizado,
+    treino_json,
+)
 
 
 def test_comparativo_duplo_tem_quatro_paineis():
@@ -64,6 +70,52 @@ def test_treino_json_traz_os_quatro_custos_na_mesma_metrica():
 def test_treino_json_e_deterministico_no_cache():
     """O cache por processo devolve o MESMO payload (sem recomputar RK4 por GET)."""
     assert treino_json() is treino_json()
+
+
+def test_aprender_troca_politica_e_recomeca():
+    """Trocar para P/PI/PD/PID reseta t e troca os ganhos (falha clara em inválida)."""
+    aprendizado = SimulacaoAprendizado()
+    aprendizado.trocar_politica("PD")
+    assert aprendizado.politica == "PD"
+    assert aprendizado.ganhos["kd"] > 0
+    with pytest.raises(ValueError):
+        aprendizado.trocar_politica("MAGIA")
+
+
+def test_aprender_pid_amortece_melhor_que_p():
+    """LIÇÃO didática: com o mesmo empurrão, o P oscila muitas vezes (sem freio) e o
+    PID assenta com poucas oscilações — os comportamentos clássicos dos livros."""
+    def oscilacoes(nome):
+        sim = SimulacaoAprendizado()
+        sim.trocar_politica(nome)
+        sim.perturbar(0.5)
+        cruzou = 0
+        anterior = abs(sim.theta)
+        for _ in range(1000):
+            sim.passo()
+            atual = abs(sim.theta)
+            if anterior > 0.15 and atual <= 0.15:
+                cruzou += 1
+            anterior = atual
+        return cruzou, abs(sim.theta)
+
+    cruzou_p, _ = oscilacoes("P")
+    cruzou_pid, final_pid = oscilacoes("PID")
+    assert cruzou_p >= 2, "o P puro deve OSCILAR (sem termo derivativo)"
+    assert cruzou_pid < cruzou_p, "o PID deve amortecer mais que o P"
+    assert final_pid < 0.05, "o PID deve assentar na upright"
+
+
+def test_aprender_estado_json_decompoe_os_termos():
+    """/api/aprender/estado devolve política, ganhos, θ, ω, torque e os TRÊS termos."""
+    aprendizado = SimulacaoAprendizado()
+    for _ in range(5):
+        aprendizado.passo()
+    dados = aprendizado.estado_json()
+    assert dados["esquema"] == "aprendizado_1eixo"
+    assert set(dados["termos"]) == {"p", "i", "d"}
+    assert dados["politica"] in GANHOS_APRENDER
+    assert dados["ganhos"] == GANHOS_APRENDER[dados["politica"]]
 
 
 def test_rede_neural_no_ao_vivo_usa_o_checkpoint_publicado():
