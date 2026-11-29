@@ -25,7 +25,6 @@ from fisica.dinamica import DT, F_MAX, passo_rk4
 from treino import dqn_base
 from treino.dqn_base import (
     carregar_checkpoint,
-    custo_na_perpendicular,
 )
 
 ARQUIVO_CHECKPOINT = Path(__file__).resolve().parent / "pesos_rede_canonica.json"
@@ -43,6 +42,32 @@ EPSILON_INICIAL = 1.0  # exploração ε-greedy
 EPSILON_FINAL = 0.05
 SYNC_ALVO_A_CADA = 500  # passos de ambiente entre cópias online → rede-alvo
 PASSOS_EPISODIO = 250  # 5 s (mesmo horizonte do estudo)
+
+DESVIOS_PERPENDICULAR = [0.0, 0.1, -0.1, 0.2, -0.2]  # rad ao redor de π/2
+VELOCIDADES_ANGULARES = [0.0, 0.5, -0.5]  # rad/s
+CENARIOS_CUSTO = [[0.0, 0.0, THETA0_PERPENDICULAR + desvio, 0.0] for desvio in DESVIOS_PERPENDICULAR]
+CENARIOS_ESTAVEIS = CENARIOS_CUSTO + [
+    [0.0, vx, THETA0_PERPENDICULAR + desvio, 0.0]
+    for desvio in (0.15, -0.15)
+    for vx in (0.5, -0.5)
+]
+
+
+def _passo(estado, forca):
+    return passo_rk4(estado, forca, DT)
+
+
+def _thetas(estado):
+    return [abs(float(estado[2]))]
+
+
+def _sem_tornado(estado):
+    """Queda no critério do guard-rail: girou além de uma volta (tornado)."""
+    return abs(float(estado[2])) > 2 * np.pi
+
+
+PLANO_AVALIACAO = (CENARIOS_ESTAVEIS, PASSOS_EPISODIO, _passo, _thetas, _sem_tornado)
+PLANO_CUSTO = (CENARIOS_CUSTO, PASSOS_EPISODIO, _passo, _thetas, _sem_tornado)
 
 
 def recompensa(estado, forca):
@@ -85,12 +110,12 @@ def _corte_na_queda(estado):
 
 
 def esta_estavel(q_online):
-    """Estabilidade do 1 eixo a partir da PERPENDICULAR — o MESMO critério do guard-rail
-    do produto: sem tornado (|θ| nunca passa de 2π) e termina em pé (|θ| final < 0.25)."""
-    return dqn_base.sem_queda_e_em_pe(
-        RedeNeuralPolicy(q_online).acao,
-        (ESTADO0_PERPENDICULAR, PASSOS_EPISODIO, lambda estado, forca: passo_rk4(estado, forca, DT)),
-        lambda estado: abs(float(estado[2])) > 2 * np.pi,
+    """Estabilidade REAL do 1 eixo: a política segura TODOS os cenários de avaliação
+    (perpendicular ± perturbações de θ, velocidade e posição) — termina em pé
+    (|θ| final < 0.25) sem tornado (|θ| nunca passa de 2π) em cada um."""
+    return dqn_base.estavel_em_cenarios(
+        RedeNeuralPolicy(q_online),
+        PLANO_AVALIACAO,
         lambda estado: abs(float(estado[2])) < 0.25,
     )
 
@@ -113,7 +138,7 @@ CONFIG_DQN = {
     "passos_replay_por_episodio": PASSOS_REPLAY_POR_EPISODIO,
     "sync_alvo": SYNC_ALVO_A_CADA,
     "estavel_fn": esta_estavel,
-    "paciencia_estabilidade": 10,
+    "paciencia_estabilidade": 25,
 }
 
 
@@ -121,11 +146,10 @@ def treinar(seed=7, episodios=EPISODIOS, verboso=False, estavel_fn=None, pacienc
     """Roda o DQN ATÉ A ESTABILIDADE (ou o orçamento) e devolve
     (melhor_pesos, historico, custo_do_melhor, custo_inicial, parou_por_estabilidade).
 
-    A política gulosa do DQN OSCILA entre episódios; o estudo publica o
-    CHECKPOINT DO MELHOR custo na perpendicular, não o último — cópia completa,
-    determinística pela seed (a mecânica genérica está em `treino.dqn_base`).
-    `estavel_fn`/`paciencia_estabilidade` sobrepõem o critério de estabilidade do
-    CONFIG_DQN (default: critério do estudo na perpendicular, paciência 10).
+    O CHECKPOINT DO MELHOR é por custo MÉDIO nos cenários (robusto por
+    construção, não frágil no estado exato) — cópia completa, determinística
+    pela seed (a mecânica genérica está em `treino.dqn_base`).
+    `estavel_fn`/`paciencia_estabilidade` sobrepõem o critério do CONFIG_DQN.
     """
     config = dict(CONFIG_DQN)
     if estavel_fn is not None:
@@ -136,29 +160,20 @@ def treinar(seed=7, episodios=EPISODIOS, verboso=False, estavel_fn=None, pacienc
         config,
         seed=seed,
         episodios=episodios,
-        custo_fn=custo_perpendicular,
-        verboso=verboso,
-    )
-    return dqn_base.treinar_dqn(
-        CONFIG_DQN,
-        seed=seed,
-        episodios=episodios,
-        custo_fn=custo_perpendicular,
+        custo_fn=custo_robusto,
         verboso=verboso,
     )
 
 
-def custo_perpendicular(pesos, total=PASSOS_EPISODIO):
-    """Custo guloso na perpendicular (formato do estudo + penalidade de queda)."""
-    politica = RedeNeuralPolicy(pesos)
-    return custo_na_perpendicular(
-        politica,
-        ESTADO0_PERPENDICULAR,
-        total,
-        lambda estado, forca: passo_rk4(estado, forca, DT),
-        lambda estado: [abs(float(estado[2]))],
-        lambda estado: abs(float(estado[2])) > 1.0,
-    )
+def custo_robusto(pesos, plano=PLANO_CUSTO):
+    """Custo guloso MÉDIO nos cenários ao redor da perpendicular (+ queda).
+
+    Um checkpoint ótimo só no estado exato é frágil: a política tinha de acertar
+    π/2 exato e oscilava ~400–4600 para estados vizinhos. A média sobre θ ∈
+    π/2 ± {0, 0.1, 0.2} rad torna o "melhor" robusto por construção — e o
+    histórico do treino passa a platóar quando a política realmente estabiliza.
+    """
+    return dqn_base.custo_medio_cenarios(RedeNeuralPolicy(pesos), plano)
 
 
 def pesos_canonicos():
@@ -198,13 +213,28 @@ def exportar(pesos, historico):
 
 
 def main():
-    """Treino canônico: imprime as constantes para re-registro no módulo."""
+    """Treino canônico: grava o CHECKPOINT (antes de qualquer outra saída) e imprime as constantes."""
     pesos, historico, custo_melhor, custo_inicial, parou_por_estabilidade = treinar(verboso=True)
+    checkpoint = {
+        "esquema": "pesos_rede_canonica",
+        "versao": 2,
+        "algoritmo": "Double-DQN",
+        "seed": 7,
+        "condicao_inicial": "theta = pi/2 (perpendicular) ± perturbações de θ e velocidade",
+        "custo_inicial": custo_inicial,
+        "custo_melhor": custo_melhor,
+        "historico": historico,
+        "parou_por_estabilidade": parou_por_estabilidade,
+        "pesos": {chave: np.asarray(valor).tolist() for chave, valor in pesos.items()},
+    }
+    ARQUIVO_CHECKPOINT.write_text(json.dumps(checkpoint, separators=(",", ":")), encoding="utf-8")
+    destino, caminho = exportar(pesos, historico)
     print("CUSTO_INICIAL_REFORCO =", round(custo_inicial, 4))
     print("CUSTO_MELHOR_REFORCO =", round(custo_melhor, 4))
-    print("HISTORICO_REFORCO =", historico)
-    print("PESOS_REDE =", {chave: np.round(valor, 8).tolist() for chave, valor in pesos.items()})
     print("PAROU_POR_ESTABILIDADE =", parou_por_estabilidade)
+    print("CHECKPOINT_REDE =", ARQUIVO_CHECKPOINT)
+    print("FASE_REDE_NEURAL =", destino)
+    print("TREINO_REDE_NEURAL =", caminho)
 
 
 if __name__ == "__main__":

@@ -23,7 +23,6 @@ from treino import dqn_base
 from treino import dqn_base
 from treino.dqn_base import (
     carregar_checkpoint,
-    custo_na_perpendicular,
 )
 
 ARQUIVO_CHECKPOINT = Path(__file__).resolve().parent / "pesos_rede_duplo_canonica.json"
@@ -73,14 +72,12 @@ def _corte_na_queda(estado):
 
 
 def esta_estavel(q_online):
-    """Estabilidade do duplo a partir das PERPENDICULARES — critério do estudo mais
-    exigente: sem tornado (|θ| nunca passa de 2π em nenhuma haste) e ambas terminam
-    em pé (|θ| < 0.25 rad). O checkpoint publicado ainda NÃO cumpre (queda evitada
-    sem segurar) — por isso o treino do duplo roda o orçamento inteiro."""
-    return dqn_base.sem_queda_e_em_pe(
-        RedeNeuralDuploPolicy(q_online).acao,
-        (ESTADO0_PERPENDICULAR, PASSOS_EPISODIO, lambda estado, forca: passo_rk4(estado, forca, DT)),
-        lambda estado: abs(float(estado[2])) > 2 * np.pi or abs(float(estado[4])) > 2 * np.pi,
+    """Estabilidade REAL do duplo: a política segura TODOS os cenários de avaliação
+    (perpendicular ± perturbações em θ1) — ambas as hastes terminam em pé
+    (|θ| < 0.25) sem tornado (|θ| nunca passa de 2π) em cada um."""
+    return dqn_base.estavel_em_cenarios(
+        RedeNeuralDuploPolicy(q_online),
+        PLANO_AVALIACAO_DUPLO,
         lambda estado: abs(float(estado[2])) < 0.25 and abs(float(estado[4])) < 0.25,
     )
 
@@ -125,29 +122,42 @@ def treinar(seed=7, episodios=EPISODIOS, verboso=False, estavel_fn=None, pacienc
         config,
         seed=seed,
         episodios=episodios,
-        custo_fn=custo_perpendicular_duplo,
-        verboso=verboso,
-    )
-    return dqn_base.treinar_dqn(
-        CONFIG_DQN_DUPLO,
-        seed=seed,
-        episodios=episodios,
-        custo_fn=custo_perpendicular_duplo,
+        custo_fn=custo_robusto_duplo,
         verboso=verboso,
     )
 
 
-def custo_perpendicular_duplo(pesos, total=PASSOS_EPISODIO):
-    """Custo guloso na perpendicular (formato do estudo do duplo + queda)."""
-    politica = RedeNeuralDuploPolicy(pesos)
-    return custo_na_perpendicular(
-        politica,
-        ESTADO0_PERPENDICULAR,
-        total,
-        lambda estado, forca: passo_rk4(estado, forca, DT),
-        lambda estado: [abs(float(estado[2])), abs(float(estado[4]))],
-        lambda estado: abs(float(estado[2])) > 1.0 or abs(float(estado[4])) > 1.0,
-    )
+DESVIOS_DUPLO = [0.0, 0.1, -0.1, 0.2, -0.2]  # rad em θ1 ao redor de π/2
+
+
+def _passo_duplo(estado, forca):
+    return passo_rk4(estado, forca, DT)
+
+
+def _thetas_duplo(estado):
+    return [abs(float(estado[2])), abs(float(estado[4]))]
+
+
+def _sem_tornado_duplo(estado):
+    """Queda do duplo no critério do guard-rail: qualquer haste girou além de uma volta."""
+    return abs(float(estado[2])) > 2 * np.pi or abs(float(estado[4])) > 2 * np.pi
+
+
+CENARIOS_CUSTO_DUPLO = [
+    [0.0, 0.0, np.pi / 2 + desvio, 0.0, 0.8 * (np.pi / 2 + desvio), 0.0]
+    for desvio in DESVIOS_DUPLO
+]
+PLANO_AVALIACAO_DUPLO = (CENARIOS_CUSTO_DUPLO, PASSOS_EPISODIO, _passo_duplo, _thetas_duplo, _sem_tornado_duplo)
+PLANO_CUSTO_DUPLO = PLANO_AVALIACAO_DUPLO
+
+
+def custo_robusto_duplo(pesos, plano=PLANO_CUSTO_DUPLO):
+    """Custo guloso MÉDIO nos cenários ao redor das perpendiculares (+ queda).
+
+    Igual ao 1 eixo: média sobre θ1 ∈ π/2 ± {0, 0.1, 0.2} (θ2 = 0.8·θ1) torna o
+    "melhor" robusto por construção em vez de frágil no estado exato.
+    """
+    return dqn_base.custo_medio_cenarios(RedeNeuralDuploPolicy(pesos), plano)
 
 
 def pesos_canonicos():
@@ -194,7 +204,7 @@ def exportar(pesos, historico):
                 "perpendiculares — aprendizado por reforço, sem rótulos"
             ),
             "dt": DT,
-            "custo": round(custo_perpendicular_duplo(pesos), 2),
+            "custo": round(custo_robusto_duplo(pesos), 2),
             "esforco_medio": round(soma_forca / PASSOS_EPISODIO, 2),
             "pesos": {chave: np.asarray(valor).tolist() for chave, valor in pesos.items()},
         },

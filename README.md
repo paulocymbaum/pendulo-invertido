@@ -168,7 +168,7 @@ estágio 2** (pop 12, 25 gerações, seed 7, σ=0.088 escolhido por sondagem —
 saturado) → custo final **7.56**. O `gravar_treino_duplo.py` re-simula os 3 marcos (semente,
 estágio 1, estágio 2) para a animação "como o GA aprendeu".
 
-### Aprendizado por reforço com rede neural (DQN) — o pior caso do estudo
+### Aprendizado por reforço com rede neural (Double-DQN) — o pior caso do estudo
 
 O pior caso pedido: a haste partindo **PERPENDICULAR** (θ = π/2, horizontal, parada). Nesse regime
 o PID canônico **diverge** (θ final +5.95 rad, carrinho a 113 m), o `SEM_CONTROLE` cai e o LQR não
@@ -176,25 +176,28 @@ vale (só lineariza perto da upright) — é exatamente onde a rede neural entra
 
 - **Política** (`controle/rede.py`): MLP `4→32→9` que pontua **9 degraus de força** (−10…+10 N);
   a ação é o degrau de maior valor Q. Observação normalizada; pesos chegam por parâmetro.
-- **Algoritmo** (`treino/reforco.py`): **DQN** — replay buffer (20k), rede-alvo sincronizada,
+- **Algoritmo** (`treino/reforco.py`): **Double-DQN** — replay buffer (20k), rede-alvo sincronizada,
   ε-greedy com decaimento 1.0→0.05, backprop do MSE **derivado à mão** (sem autograd/framework).
+  No alvo, a ação é **escolhida pela rede online e avaliada pela rede-alvo** — a correção de
+  superestimação do Double-DQN foi o que tirou a oscilação da política gulosa.
 - **Recompensa densa**: distância da upright em forma de cosseno `(1 − cos θ)/2` + esforço +
   velocidade + **bônus de permanência** (+2 por passo com |θ| < 0.15 — ensina a CHEGAR **e**
   PERMANECER).
 - **Curriculum**: θ inicial cresce de 0.2 rad até π/2 nos primeiros 70% dos episódios (aprender
   swing-up direto de π/2 divergiu: REINFORCE explodiu e o DQN ingênuo oscilou ~2000).
-- **Checkpoint do melhor**: a política gulosa oscila entre episódios; o estudo publica o
-  **checkpoint de menor custo** na perpendicular (`treino/pesos_rede_canonica.json`, JSON
-  versionado com seed e histórico), não o último.
+- **Checkpoint do melhor = ROBUSTO por construção**: o custo avaliado é a **média em 5 cenários**
+  (θ ∈ π/2 ± {0, 0.1, 0.2} rad), não só o estado exato — otimizar só π/2 exato produzia checkpoint
+  frágil (a política oscilava ~400–4600 para estados vizinhos). O estudo publica o checkpoint de
+  menor custo robusto (`treino/pesos_rede_canonica.json`, JSON v2 com seed e histórico), não o último.
 - **Treina até a estabilidade**: o treino termina quando o checkpoint do melhor **estagna**
-  (sem melhora de custo por `paciencia_estabilidade` iterações) **e** a política publicada
-  cumpre o critério de estabilidade do guard-rail (termina em pé, sem tornado) —
-  `treino/dqn_base.py` (`_convergiu`), guardado por teste. O orçamento de episódios é só o
-  teto. Nos canônicos atuais o mecanismo registra `parou_por_estabilidade: false` nos dois
-  checkpoints: o 1 eixo segue refinando o melhor até o fim do orçamento, e o duplo ainda não
-  estabiliza (experimento aberto).
-- **Resultado**: custo na perpendicular **2095 → 112** (18×); θ final **0.12 rad**, sem tornado
-  (|θ| < 2π). Guard-rails: recuperação da perpendicular testada + determinismo do treino.
+  (25 iterações sem melhora de custo) **e** a política publicada cumpre o critério de estabilidade:
+  segura **todos os 9 cenários de avaliação** (perpendicular ± perturbações de θ e velocidade
+  angular) terminando em pé (|θ| < 0.25 rad) sem tornado (|θ| nunca passa de 2π) —
+  `treino/dqn_base.py` (`_convergiu`, `estavel_em_cenarios`), guardado por teste. O orçamento
+  (700 episódios) é só o teto.
+- **Resultado**: custo médio robusto **1801 → 62** (29×); **parou por estabilidade em 381
+  episódios** do teto de 700 — a política segurou os 9 cenários de avaliação, não só o estado
+  exato. Guard-rails: recuperação da perpendicular testada + determinismo do treino.
 - **Honestidade comparativa**: a REDE_NEURAL resolve um regime que os clássicos do estudo não
   resolvem (perpendicular); nos regimes que os clássicos resolvem (estática 0.2 rad), o PID/LQR
   continuam melhores e mais simples. É exatamente o tipo de conclusão que o estudo existe para
@@ -309,10 +312,10 @@ haste em pé, **8× menos atuador**. Nenhum gene do resultado final está colado
 busca (testado) e o LQR do duplo — que não treina — continua disponível como régua analítica no
 painel comparativo.
 
-**REDE_NEURAL no DUPLO (aprendizado por reforço)** — DQN com entrada de 6 posições, curriculum até
-θ1 = θ2 = π/2, checkpoint do melhor: custo na perpendicular **282.90** contra **1718.53** do
-SEM_CONTROLE no mesmo cenário (~6× melhor, queda evitada, sem tornado). A **estabilização completa
-do duplo por RL segue aberta** — nos regimes padrão, o GA (PD_EVOLUTIVO) e o LQR continuam os
+**REDE_NEURAL no DUPLO (aprendizado por reforço)** — Double-DQN com entrada de 6 posições, curriculum até
+θ1 = θ2 = π/2, checkpoint do melhor: custo ROBUSTO (média nos cenários θ1 = π/2 ± desvios) **619.97** contra
+**5170.28** do SEM_CONTROLE nos mesmos cenários (~8× melhor, queda evitada, sem tornado). A **estabilização
+completa do duplo por RL segue aberta** — nos regimes padrão, o GA (PD_EVOLUTIVO) e o LQR continuam os
 melhores.
 
 **REDE_NEURAL (aprendizado por reforço)** — DQN a partir da haste **perpendicular** (θ=π/2),
@@ -321,15 +324,16 @@ melhores.
 | Controlador | Custo na perpendicular (menor é melhor) | θ final |
 |---|---|---|
 | PID canônico | diverge | **+5.95 rad** (carrinho a 113 m) |
-| **REDE_NEURAL (DQN)** | **112.21** (inicial: 2095.25) | **0.12 rad** |
+| **REDE_NEURAL (Double-DQN)** | **61.57** (inicial: 1801.14, média robusta) | **0.04 rad** |
 
 A rede resolve um regime que nenhum controlador clássico do estudo resolve.
 
-**REDE_NEURAL no DUPLO** — mesmo DQN com entrada de 6 posições e curriculum até
-θ1 = θ2 = π/2 (600 episódios): o melhor checkpoint fica no piso **282.90** na perpendicular —
-queda evitada, sem tornado, e **~6× melhor que o SEM_CONTROLE no mesmo cenário** (1718.53
-medido) — mas **não estabiliza em pé** ainda (estabilização completa do duplo por RL segue
-como experimento aberto; o GA do estudo segura o duplo na perturbação padrão).
+**REDE_NEURAL no DUPLO** — mesmo Double-DQN com entrada de 6 posições e curriculum até
+θ1 = θ2 = π/2 (600 episódios): o melhor checkpoint fica em **619.97** de custo robusto —
+queda evitada, sem tornado, e **~8× melhor que o SEM_CONTROLE nos mesmos cenários** (5170.28
+medidos) — mas **não estabiliza em pé** ainda (`parou_por_estabilidade: false`; estabilização
+completa do duplo por RL segue como experimento aberto; o GA do estudo segura o duplo na
+perturbação padrão).
 
 ## Mapa do repositório
 

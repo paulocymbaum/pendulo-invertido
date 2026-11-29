@@ -6,8 +6,9 @@ import pytest
 from controle.rede import ESCALAS_DUPLO, RedeNeuralDuploPolicy, init_pesos
 from fisica.duplo import DT, passo_rk4
 from treino.reforco_duplo import (
+    PLANO_CUSTO_DUPLO,
     ESTADO0_PERPENDICULAR,
-    custo_perpendicular_duplo,
+    custo_robusto_duplo,
     custos_canonicos,
     pesos_canonicos,
     recompensa,
@@ -15,26 +16,21 @@ from treino.reforco_duplo import (
 )
 
 
+def _custo_robusto_sem_controle():
+    """Custo MÉDIO do SEM_CONTROLE nos mesmos cenários do plano de avaliação do duplo."""
+    from treino.dqn_base import custo_medio_cenarios
+
+    class SemControle:
+        acao = staticmethod(lambda estado: 0.0)
+
+    return custo_medio_cenarios(SemControle(), PLANO_CUSTO_DUPLO)
+
+
 def test_pesos_canonicos_melhoram_vs_sem_controle_na_perpendicular():
-    """Guard-rail: REDE_NEURAL (custo 282.9) reduz ~6× o custo do SEM_CONTROLE
-    (1718.5) no pior caso do duplo — hastes partindo da PERPENDICULAR (θ=π/2)."""
-    politica = RedeNeuralDuploPolicy(pesos_canonicos())
-    custo_rede = custo_perpendicular_duplo(pesos_canonicos())
-    estado = np.array(ESTADO0_PERPENDICULAR)
-    soma_theta = 0.0
-    caiu = False
-    for _ in range(400):
-        soma_theta += abs(float(estado[2])) + abs(float(estado[4]))
-        estado = passo_rk4(estado, 0.0, DT)
-        if abs(float(estado[2])) > 1.0 or abs(float(estado[4])) > 1.0:
-            caiu = True
-    custo_sem = (
-        100.0 * abs(float(estado[2]))
-        + 100.0 * abs(float(estado[4]))
-        + 10.0 * (soma_theta / 400)
-        + 5.0 * abs(float(estado[0]))
-        + (50.0 if caiu else 0.0)
-    )
+    """Guard-rail: REDE_NEURAL reduz drasticamente o custo ROBUSTO do SEM_CONTROLE
+    nos cenários ao redor das perpendiculares (hastes partindo de θ1=π/2 ± desvios)."""
+    custo_sem = _custo_robusto_sem_controle()
+    custo_rede = custo_robusto_duplo(pesos_canonicos())
     assert custo_rede < custo_sem
     assert custo_rede < custo_sem * 0.5  # ao menos metade do custo do sem controle
 
@@ -80,17 +76,14 @@ def test_curriculum_termina_na_perpendicular():
     assert ultimo[4] == pytest.approx(0.8 * ultimo[2], rel=0.01)
 
 
-def test_dqn_duplo_publicado_bate_o_sem_controle_na_perpendicular():
-    """O checkpoint publicado (custo 282.90) fica no piso 'queda evitada sem
-    segurar' nos treinos realizados — e ainda reduz ~6× o custo do SEM_CONTROLE
-    (1718.53 medido no mesmo cenário). Estabilização completa segue aberta."""
-    politica = RedeNeuralDuploPolicy(pesos_canonicos())
-    custo_rede = custo_perpendicular_duplo(pesos_canonicos())
+def test_dqn_duplo_publicado_bate_o_sem_controle_com_custo_robusto():
+    """O checkpoint publicado é o de MENOR custo médio nos cenários (custo_robusto_duplo)
+    e bate o SEM_CONTROLE nos mesmos cenários. Estabilização completa segue aberta."""
+    custo_rede = custo_robusto_duplo(pesos_canonicos())
     custo_inicial, _ = custos_canonicos()
     assert custo_rede == pytest.approx(custos_canonicos()[1], abs=1e-6)
     assert custo_rede < custo_inicial + 1e-9  # checkpoint do melhor nunca piora
-    custo_sem = 1718.5322  # medido: SEM_CONTROLE na perpendicular (θ1=2.35, θ2=13.0 no fim)
-    assert custo_rede < custo_sem * 0.5
+    assert custo_rede < _custo_robusto_sem_controle() * 0.5
 
 
 def test_episodio_termina_se_alguma_haste_passa_de_pi():

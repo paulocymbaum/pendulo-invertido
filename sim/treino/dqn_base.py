@@ -85,6 +85,32 @@ def custo_na_perpendicular(politica, estado0, total, passo_fn, thetas_fn, queda_
     return custo
 
 
+def custo_medio_cenarios(politica, plano):
+    """Custo guloso MÉDIO da política sobre os cenários do plano (robustez, menor é melhor).
+
+    Otimizar só o estado exato da perpendicular produz checkpoint frágil (a
+    política oscila para estados vizinhos); a média sobre perturbações torna o
+    "melhor" robusto por construção. `plano` = (cenarios, total, passo_fn,
+    thetas_fn, queda_fn).
+    """
+    cenarios, total, passo_fn, thetas_fn, queda_fn = plano
+    custos = [custo_na_perpendicular(politica, cenario, total, passo_fn, thetas_fn, queda_fn) for cenario in cenarios]
+    return sum(custos) / len(custos)
+
+
+def estavel_em_cenarios(politica, plano, ok_fn):
+    """Estabilidade REAL: True somente se a política segura TODOS os cenários do
+    plano (sem disparar queda_fn e ok_fn(estado_final) em cada um).
+
+    `thetas_fn` do plano não entra no critério (só no custo).
+    """
+    cenarios, total, passo_fn, _, queda_fn = plano
+    return all(
+        sem_queda_e_em_pe(politica.acao, (cenario, total, passo_fn), queda_fn, ok_fn)
+        for cenario in cenarios
+    )
+
+
 def aplicar_gradiente(pesos, gradiente, taxa):
     """SGD simples: pesos ← pesos − taxa × gradiente (por chave)."""
     for chave in pesos:
@@ -110,7 +136,13 @@ def treinar_replay(q_online, q_alvo, buffer, config, gradiente_fn):
     indices = rng.integers(0, len(buffer), size=config["tam_batch"])
     for i in indices:
         estado, a_idx, recompensa_passo, seguinte, terminal = buffer[int(i)]
-        futuro = 0.0 if terminal else config["gamma"] * float(np.max(q_valores(seguinte, q_alvo, escalas)))
+        if terminal:
+            futuro = 0.0
+        else:
+            # Double-DQN: a ONLINE escolhe a ação, a ALVO avalia — reduz a
+            # superestimação que deixa a política gulosa oscilando entre episódios.
+            melhor_a = int(np.argmax(q_valores(seguinte, q_online, escalas)))
+            futuro = config["gamma"] * float(q_valores(seguinte, q_alvo, escalas)[melhor_a])
         erro = float(q_valores(estado, q_online, escalas)[a_idx]) - (recompensa_passo + futuro)
         aplicar_gradiente(q_online, gradiente_fn(estado, a_idx), config["taxa"] * erro)
 

@@ -36,7 +36,7 @@ def test_pesos_canonicos_recuperam_da_perpendicular():
 def test_custos_canonicos_batem_com_o_checkpoint():
     """Os custos registrados são coerentes entre si (início ≫ melhor, ambos > 0)."""
     custo_inicial, custo_melhor = custos_canonicos()
-    assert custo_inicial > 1000.0  # sem controle desde a perpendicular, o custo explode
+    assert custo_inicial > 2.0 * custo_melhor  # sem controle, o custo médio explode
     assert 0.0 < custo_melhor < custo_inicial
 
 
