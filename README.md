@@ -302,6 +302,12 @@ haste em pé, **8× menos atuador**. Nenhum gene do resultado final está colado
 busca (testado) e o LQR do duplo — que não treina — continua disponível como régua analítica no
 painel comparativo.
 
+**REDE_NEURAL no DUPLO (aprendizado por reforço)** — DQN com entrada de 6 posições, curriculum até
+θ1 = θ2 = π/2, checkpoint do melhor: custo na perpendicular **282.90** contra **1718.53** do
+SEM_CONTROLE no mesmo cenário (~6× melhor, queda evitada, sem tornado). A **estabilização completa
+do duplo por RL segue aberta** — nos regimes padrão, o GA (PD_EVOLUTIVO) e o LQR continuam os
+melhores.
+
 **REDE_NEURAL (aprendizado por reforço)** — DQN a partir da haste **perpendicular** (θ=π/2),
 700 episódios, curriculum, checkpoint do melhor:
 
