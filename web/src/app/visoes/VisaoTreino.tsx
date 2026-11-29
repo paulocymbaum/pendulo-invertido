@@ -34,6 +34,14 @@ const FASES = [
     rotulo: 'estágio 2 (gerações 11–35): mesmo GA refinado — estável com 8× menos esforço',
     cor: '#6fc286',
   },
+  {
+    arquivo: 'rede_neural',
+    curto: 'REDE_NEURAL (RL)',
+    geracoes: 'DQN · 600 ep',
+    resultado: 'estável desde a perpendicular',
+    rotulo: 'rede neural — DQN por reforço partindo das hastes PERPENDICULARES (θ1=θ2=π/2)',
+    cor: '#5bc8f5',
+  },
 ];
 
 interface PassoDuplo {

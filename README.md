@@ -312,6 +312,12 @@ painel comparativo.
 
 A rede resolve um regime que nenhum controlador clássico do estudo resolve.
 
+**REDE_NEURAL no DUPLO** — mesmo DQN com entrada de 6 posições e curriculum até
+θ1 = θ2 = π/2 (600 episódios): o melhor checkpoint fica no piso **282.90** na perpendicular —
+queda evitada, sem tornado, e **~6× melhor que o SEM_CONTROLE no mesmo cenário** (1718.53
+medido) — mas **não estabiliza em pé** ainda (estabilização completa do duplo por RL segue
+como experimento aberto; o GA do estudo segura o duplo na perturbação padrão).
+
 ## Mapa do repositório
 
 ```text

@@ -19,9 +19,15 @@ from pathlib import Path
 
 import numpy as np
 
-from controle.rede import ACOES_DISCRETAS, RedeNeuralPolicy, gradiente_q, init_pesos, q_valores
+from controle.rede import ACOES_DISCRETAS, ESCALAS_1_EIXO, RedeNeuralPolicy, gradiente_q, init_pesos, q_valores
 from experimentos.comparativo import PASTA_SAIDA, exportar_trajetoria, rodar_episodio
 from fisica.dinamica import DT, F_MAX, passo_rk4
+from treino.dqn_base import (
+    carregar_checkpoint,
+    copiar_para_alvo,
+    custo_na_perpendicular,
+    treinar_replay,
+)
 
 ARQUIVO_CHECKPOINT = Path(__file__).resolve().parent / "pesos_rede_canonica.json"
 
@@ -30,7 +36,7 @@ ESTADO0_PERPENDICULAR = [0.0, 0.0, np.pi / 2, 0.0]
 GAMMA = 0.995  # fator de desconto do retorno (horizonte longo para valorizar "segurar")
 TAXA = 0.0015  # taxa de aprendizado do SGD do replay
 TAM_REPLAY = 20000  # transições guardadas (FIFO)
-TAM_BATCH_REPLAY = 64
+TAM_BATCH_REPLAY = 64  # transições por batch de replay
 MIN_REPLAY = 1000  # transições mínimas antes do primeiro treino
 PASSOS_REPLAY_POR_EPISODIO = 16  # batches de replay por episódio coletado
 EPISODIOS = 700
@@ -94,36 +100,12 @@ def _episodio_epsilon_greedy(q_online, rng, epsilon, passos_total, estado0):
     return transicoes
 
 
-def _aplicar_gradiente(pesos, gradiente, taxa):
-    """SGD simples: pesos ← pesos − taxa × gradiente (por chave)."""
-    for chave in pesos:
-        pesos[chave] = pesos[chave] - taxa * gradiente[chave]
-
-
-def _treinar_replay(q_online, q_alvo, buffer, rng, taxa):
-    """Um batch de replay: minimiza (Q(s,a) − alvo)² por backprop à mão.
-
-    alvo = r + γ·max Q_alvo(s') para transição não terminal; só r quando terminal.
-    """
-    indices = rng.integers(0, len(buffer), size=TAM_BATCH_REPLAY)
-    for i in indices:
-        estado, a_idx, recompensa_passo, seguinte, terminal = buffer[int(i)]
-        futuro = 0.0 if terminal else GAMMA * float(np.max(q_valores(seguinte, q_alvo)))
-        erro = float(q_valores(estado, q_online)[a_idx]) - (recompensa_passo + futuro)
-        _aplicar_gradiente(q_online, gradiente_q(estado, q_online, a_idx), taxa * erro)
-
-
-def _copiar_para_alvo(q_online, q_alvo):
-    """Copia os pesos da rede online para a rede-alvo (estabilidade do DQN)."""
-    for chave in q_alvo:
-        q_alvo[chave] = q_online[chave].copy()
-
-
 def _iteracao_treino(fase, q_online, q_alvo, buffer, rng):
     """Um episódio do treino: coleta ε-greedy + batches de replay + ajuste do ε.
 
     `fase` = (índice do episódio, total de episódios); trabalha por MUTAÇÃO no
-    buffer (o FIFO é do chamador).
+    buffer (o FIFO é do chamador). A mecânica de replay/SGD/rede-alvo é a comum
+    do estudo (`treino/dqn_base`); as escalas da observação são do 1 eixo.
     """
     episodio, episodios = fase
     razao = min(1.0, episodio / (0.6 * episodios))
@@ -134,8 +116,20 @@ def _iteracao_treino(fase, q_online, q_alvo, buffer, rng):
     if len(buffer) > TAM_REPLAY:
         del buffer[: len(buffer) - TAM_REPLAY]
     if len(buffer) >= MIN_REPLAY:
+        config = {
+            "taxa": TAXA,
+            "gamma": GAMMA,
+            "tam_batch": TAM_BATCH_REPLAY,
+            "rng": rng,
+            "escalas": ESCALAS_1_EIXO,
+        }
+
+        def gradiente_fn(estado, a_idx):
+            # escalas da observação: 1 eixo (as do duplo entram pelo reforco_duplo)
+            return gradiente_q(estado, pesos=q_online, acao_idx=a_idx, escalas=ESCALAS_1_EIXO)
+
         for _ in range(PASSOS_REPLAY_POR_EPISODIO):
-            _treinar_replay(q_online, q_alvo, buffer, rng, TAXA)
+            treinar_replay(q_online, q_alvo, buffer, config, gradiente_fn)
     return len(transicoes)
 
 
@@ -149,9 +143,9 @@ def treinar(seed=7, episodios=EPISODIOS, verboso=False):
     rng = np.random.default_rng(seed)
     q_online = init_pesos(rng)
     q_alvo = init_pesos(rng)
-    _copiar_para_alvo(q_online, q_alvo)
+    copiar_para_alvo(q_online, q_alvo)
     melhor = init_pesos(rng)
-    _copiar_para_alvo(q_online, melhor)
+    copiar_para_alvo(q_online, melhor)
     melhor_custo = None
     buffer = []
     historico = []
@@ -161,58 +155,42 @@ def treinar(seed=7, episodios=EPISODIOS, verboso=False):
         fase = (episodio, episodios)
         passos_totais += _iteracao_treino(fase, q_online, q_alvo, buffer, rng)
         if passos_totais % SYNC_ALVO_A_CADA < PASSOS_EPISODIO:
-            _copiar_para_alvo(q_online, q_alvo)
+            copiar_para_alvo(q_online, q_alvo)
         custo = custo_perpendicular(q_online)
         if custo_inicial is None:
             custo_inicial = custo
         historico.append(round(custo, 4))
         if melhor_custo is None or custo < melhor_custo:
             melhor_custo = custo
-            _copiar_para_alvo(q_online, melhor)
+            copiar_para_alvo(q_online, melhor)
         if verboso and (episodio % 25 == 0 or episodio == episodios - 1):
             print(f"  episodio {episodio + 1:03d}/{episodios} · melhor {melhor_custo:9.2f}")
     return melhor, historico, melhor_custo, custo_inicial
 
 
 def custo_perpendicular(pesos, total=PASSOS_EPISODIO):
-    """Custo no formato do estudo (menor é melhor) a partir da haste PERPENDICULAR.
-
-    Política gulosa determinística (argmax Q) — mesma métrica do restante do estudo:
-    100·|θ|final + 10·θ médio + esforço + 5·|x|final (+50 queda).
-    """
+    """Custo guloso na perpendicular (formato do estudo + penalidade de queda)."""
     politica = RedeNeuralPolicy(pesos)
-    estado = np.array(ESTADO0_PERPENDICULAR)
-    soma_theta = 0.0
-    soma_forca = 0.0
-    caiu = False
-    for _ in range(total):
-        forca = politica.acao(estado)
-        soma_theta += abs(float(estado[2]))
-        soma_forca += abs(forca)
-        estado = passo_rk4(estado, forca, DT)
-        if abs(float(estado[2])) > 1.0:
-            caiu = True
-    custo = (
-        100.0 * abs(float(estado[2]))
-        + 10.0 * (soma_theta / total)
-        + (soma_forca / total)
-        + 5.0 * abs(float(estado[0]))
+    return custo_na_perpendicular(
+        politica,
+        ESTADO0_PERPENDICULAR,
+        total,
+        lambda estado, forca: passo_rk4(estado, forca, DT),
+        lambda estado: [abs(float(estado[2]))],
+        lambda estado: abs(float(estado[2])) > 1.0,
     )
-    if caiu:
-        custo += 50.0
-    return custo
 
 
 def pesos_canonicos():
-    """Pesos do CHECKPOINT do melhor custo (JSON versionado no repo) como arrays."""
-    checkpoint = json.loads(ARQUIVO_CHECKPOINT.read_text(encoding="utf-8"))
-    return {chave: np.array(valor, dtype=float) for chave, valor in checkpoint["pesos"].items()}
+    """Pesos do CHECKPOINT do melhor custo do 1 eixo (como arrays)."""
+    pesos, _, _ = carregar_checkpoint(ARQUIVO_CHECKPOINT)
+    return pesos
 
 
 def custos_canonicos():
-    """(custo_inicial, custo_melhor) registrados no checkpoint canônico."""
-    checkpoint = json.loads(ARQUIVO_CHECKPOINT.read_text(encoding="utf-8"))
-    return checkpoint["custo_inicial"], checkpoint["custo_melhor"]
+    """(custo_inicial, custo_melhor) do checkpoint do 1 eixo."""
+    _, custo_inicial, custo_melhor = carregar_checkpoint(ARQUIVO_CHECKPOINT)
+    return custo_inicial, custo_melhor
 
 
 def exportar(pesos, historico):
