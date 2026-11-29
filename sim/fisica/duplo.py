@@ -14,6 +14,8 @@ Estado: [x, x_dot, th1, th1_dot, th2, th2_dot]
 EOM: M(q) q̈ + c(q, q̇) + g(q) = [F, 0, 0]
 """
 
+import math
+
 import numpy as np
 
 G = 9.81
@@ -31,21 +33,29 @@ DT = 0.02
 HORIZONTE = 8.0
 H_FD = 1e-5  # passo das diferenças finitas em q
 
+# Eixos canônicos como tuplas PURAS (sem numpy): a EOM inteira roda em float
+# do Python — 5-8x mais rápido que trigonometria de escalar do numpy.
+_EIXOS = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+
 
 def limitar_forca(forca):
     """Satura a força do atuador (poka-yoke físico)."""
-    return float(np.clip(forca, -F_MAX, F_MAX))
+    return float(min(F_MAX, max(-F_MAX, forca)))
 
 
 def _cinetica(q, u):
     """T(q, u): puramente geométrico (quadrático em u)."""
     _, th1, th2 = q
     x_dot, th1_dot, th2_dot = u
-    vx1 = x_dot + A1 * np.cos(th1) * th1_dot
-    vy1 = -A1 * np.sin(th1) * th1_dot
-    vx2 = x_dot + L1 * np.cos(th1) * th1_dot + A2 * np.cos(th2) * th2_dot
-    vy2 = -L1 * np.sin(th1) * th1_dot - A2 * np.sin(th2) * th2_dot
-    return float(
+    c1 = math.cos(th1)
+    s1 = math.sin(th1)
+    c2 = math.cos(th2)
+    s2 = math.sin(th2)
+    vx1 = x_dot + A1 * c1 * th1_dot
+    vy1 = -A1 * s1 * th1_dot
+    vx2 = x_dot + L1 * c1 * th1_dot + A2 * c2 * th2_dot
+    vy2 = -L1 * s1 * th1_dot - A2 * s2 * th2_dot
+    return (
         0.5 * M_CARRINHO * x_dot * x_dot
         + 0.5 * M1 * (vx1 * vx1 + vy1 * vy1)
         + 0.5 * M2 * (vx2 * vx2 + vy2 * vy2)
@@ -57,43 +67,53 @@ def _cinetica(q, u):
 def _potencial(q):
     """V(q): alturas dos coms (y para cima; upright θ=0 = máximo → instável)."""
     _, th1, th2 = q
-    return float(
-        M1 * G * A1 * np.cos(th1)
-        + M2 * G * L1 * np.cos(th1)
-        + M2 * G * A2 * np.cos(th2)
+    return (
+        M1 * G * A1 * math.cos(th1)
+        + M2 * G * L1 * math.cos(th1)
+        + M2 * G * A2 * math.cos(th2)
     )
 
 
 def matriz_massa(q):
-    """M(q) EXATA: T é quadrático em u → M_ij = C(e_i+e_j) − C(e_i) − C(e_j)."""
-    e = np.eye(3)
-    mt = np.zeros((3, 3))
+    """M(q) EXATA: T é quadrático em u → M_ij = C(e_i+e_j) − C(e_i) − C(e_j).
+
+    C(e_k) é calculado UMA vez e reaproveitado nas 6 entradas (era 18 chamadas
+    de _cinetica; agora 9) — mesmo valor exato, menos da metade do custo.
+    """
+    q = (float(q[0]), float(q[1]), float(q[2]))
+    base = tuple(_cinetica(q, eixo) for eixo in _EIXOS)
+    mt = [[0.0] * 3 for _ in range(3)]
     for i in range(3):
+        ei = _EIXOS[i]
         for j in range(i, 3):
-            valor = _cinetica(q, e[i] + e[j]) - _cinetica(q, e[i]) - _cinetica(q, e[j])
-            mt[i, j] = valor
-            mt[j, i] = valor
-    return mt
+            ej = _EIXOS[j]
+            soma = (ei[0] + ej[0], ei[1] + ej[1], ei[2] + ej[2])
+            valor = _cinetica(q, soma) - base[i] - base[j]
+            mt[i][j] = valor
+            mt[j][i] = valor
+    return np.array(mt)
 
 
 def matrizes(estado):
     """M(q), c(q, q̇) e g(q): M exata; c = Ṁu − ∂T/∂q e g = ∂V/∂q por FD."""
-    q = np.array([estado[0], estado[2], estado[4]])
-    u = np.array([estado[1], estado[3], estado[5]])
+    q = (float(estado[0]), float(estado[2]), float(estado[4]))
+    u = (float(estado[1]), float(estado[3]), float(estado[5]))
+    u_np = np.array(u)
     mt = matriz_massa(q)
     mdot = np.zeros((3, 3))
-    c_vec = np.zeros(3)
+    c_parcial = [0.0, 0.0, 0.0]
     g_vec = np.zeros(3)
     for k in range(3):
-        mais = q.copy()
-        menos = q.copy()
+        mais = list(q)
+        menos = list(q)
         mais[k] += H_FD
         menos[k] -= H_FD
-        mdot += (matriz_massa(mais) - matriz_massa(menos)) / (2.0 * H_FD) * u[k]
-        g_vec[k] = (_potencial(mais) - _potencial(menos)) / (2.0 * H_FD)
-    c_vec = mdot @ u - np.array(
-        [(_cinetica(q + H_FD * e, u) - _cinetica(q - H_FD * e, u)) / (2.0 * H_FD) for e in np.eye(3)]
-    )
+        mais_t = tuple(mais)
+        menos_t = tuple(menos)
+        mdot += (matriz_massa(mais_t) - matriz_massa(menos_t)) / (2.0 * H_FD) * u[k]
+        g_vec[k] = (_potencial(mais_t) - _potencial(menos_t)) / (2.0 * H_FD)
+        c_parcial[k] = (_cinetica(mais_t, u) - _cinetica(menos_t, u)) / (2.0 * H_FD)
+    c_vec = mdot @ u_np - np.array(c_parcial)
     return mt, c_vec, g_vec
 
 
@@ -116,6 +136,6 @@ def passo_rk4(estado, forca, dt=DT):
 
 def energia(estado):
     """Energia mecânica total (T + V) — consistente com a EOM por construção."""
-    q = np.array([estado[0], estado[2], estado[4]])
-    u = np.array([estado[1], estado[3], estado[5]])
+    q = (float(estado[0]), float(estado[2]), float(estado[4]))
+    u = (float(estado[1]), float(estado[3]), float(estado[5]))
     return float(_cinetica(q, u) + _potencial(q))
