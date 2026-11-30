@@ -27,34 +27,39 @@ LIMITES_DUPLO = [
     (-600.0, 600.0),
 ]
 ESTADO_INICIAL_DUPLO = [0.0, 0.0, 0.12, -0.04, -0.08, 0.0]  # igual ao servidor ao vivo
+IMPULSO_AO_VIVO_DUPLO = 2.0  # m/s — o MESMO teto de impulso da visão (PERTURB_MAX do servidor)
 PD_NAIVO = [10.0, 0.0, 120.0, 5.0, -150.0, -10.0]  # semente ingênua de verdade: sinal de th1 INVERTIDO (empurra na direção da queda) — o GA precisa aprender sinais e magnitudes
 
-# MELHOR DO ESTÁGIO 1 (defaults do genetico: pop 10, 10 ger, seed 42, sigma 0.12) —
-# consumidor: animação "treino duplo (gravado)" (fase 1: segura alguns segundos e cai).
-# Guard-rail: test_duplo garante que evoluir_duplo() reproduz exatamente estes ganhos.
+# MELHOR DO ESTÁGIO 1 (defaults do genetico: pop 10, 10 ger, seed 42, sigma 0.12,
+# régua honesta: padrão + impulso 2 m/s). Consumidor: animação "treino duplo
+# (gravado)" (fase 1). Guard-rail: test_duplo garante que evoluir_duplo()
+# reproduz exatamente estes ganhos.
 ESTAGIO1_EVOLUIDO_DUPLO = [
-    23.869194631621113,
-    -16.19764574479853,
-    -626.5197986410275,
-    -36.02490485486666,
-    1894.7156105812383,
-    215.27065260956113,
+    -0.36895960220480006,
+    -29.462551771077944,
+    -881.4653212725393,
+    -40.0,
+    2341.358947476725,
+    289.62589667970684,
 ]
 
-# MELHOR FINAL DO TREINO CANÔNICO EM 2 ESTÁGIOS (35 gerações, semente PD_NAIVO com
-# sinal invertido). Estágio 2: pop 12, 25 ger, seed 7, SIGMA 0.088 — sonda de sigmas
-# (0.10/0.088/0.07) escolheu 0.088 como o melhor custo SEM gene saturado no limite
-# (0.10 colou kθ1=-1000 e 0.07 colou kx=30). Custo 23.85 (estágio 1) -> 7.56.
+# MELHOR FINAL DO TREINO CANÔNICO EM 2 ESTÁGIOS na RÉGUA HONESTA (padrão +
+# impulso 2 m/s + penalidade de margem de gene): estágio 2 pop 12, 25 ger, seed 7,
+# sigma 0.088, semente = melhor do estágio 1. Custo 12691.85 (semente PD_NAIVO) →
+# 20.38 (com impulso) — e o ótimo anterior (7.56 na régua SEM impulso) EXPLODIA
+# com o chute da visão (θ2 = 22 rad, carrinho a 470 m sob impulso 1.5).
+# Estável nos 4 cenários medidos: padrão 19.2 · impulso 1.5 → 20.5 · impulso 3.0
+# → 21.0 · vx 0.8 → 19.9 (todos sem queda, carrinho parado).
 # Consumidor: ComparativoDuplo no servidor ao vivo (painel PD_EVOLUTIVO).
 # Guard-rail: test_duplo garante que a política estabiliza o duplo e que NENHUM gene
 # fica colado no limite (gene == bound vicia o comparativo GA×LQR).
 PD_EVOLUIDO_DUPLO = [
-    16.829149036521272,
-    -14.949495546351667,
-    -481.7262976962132,
-    -25.8697276191929,
-    1170.9449026186155,
-    53.205313653912455,
+    15.488422466278744,
+    14.493210482657888,
+    -935.2727230528254,
+    -27.86619490349741,
+    1886.290954836304,
+    138.6319616314013,
 ]
 
 
@@ -68,15 +73,10 @@ def para_politica(genes):
     return LqrDuploPolicy(ganhos_k=np.array(genes))
 
 
-def avaliar_duplo(vetor, total=None):
-    """Custo do episódio do duplo (MENOR é melhor): quedas + erros + esforço.
-
-    Força saturada na PLANTA (poka-yoke físico), igual ao servidor ao vivo —
-    o limite não depende de a política lembrar de saturar.
-    """
-    passos_total = total or int(round(HORIZONTE / DT))
+def _custo_episodio_duplo(vetor, estado_inicial, passos_total):
+    """Custo de UM episódio do duplo (queda 1 rad + erros + esforço + deslocamento)."""
     politica = para_politica(vetor)
-    estado = np.array(ESTADO_INICIAL_DUPLO)
+    estado = np.array(estado_inicial)
     soma_theta = 0.0
     soma_forca = 0.0
     caiu = False
@@ -99,6 +99,44 @@ def avaliar_duplo(vetor, total=None):
     return custo
 
 
+def avaliar_duplo(vetor, total=None):
+    """Custo do treino (MENOR é melhor): média de DOIS episódios do estudo.
+
+    (a) perturbação padrão do comparativo e (b) impulso de 2 m/s no carrinho —
+    o MESMO chute que a visão ao vivo aplica (PERTURB_MAX do servidor). Sem o
+    episódio (b), o GA evolui ganhos que EXPLODEM com o impulso do usuário:
+    o ótimo anterior (custo 7.56 só no padrão) atingia θ2 = 22 rad com o
+    carrinho a 470 m sob impulso de 1.5 m/s — ótimo na régua sem chute
+    (regressão registrada em 2026-11-29). Espelho do `evolucao.py` (1 eixo),
+    que já avaliava estática + impulso."""
+    passos_total = total or int(round(HORIZONTE / DT))
+    padrao = _custo_episodio_duplo(vetor, ESTADO_INICIAL_DUPLO, passos_total)
+    chutado = _custo_episodio_duplo(
+        vetor,
+        [0.0, IMPULSO_AO_VIVO_DUPLO, ESTADO_INICIAL_DUPLO[2], ESTADO_INICIAL_DUPLO[3], ESTADO_INICIAL_DUPLO[4], ESTADO_INICIAL_DUPLO[5]],
+        passos_total,
+    )
+    return (padrao + chutado) / 2.0
+
+
+def _penalidade_de_margem(vetor):
+    """Empurra o ótimo para LONGE das bordas do GA: gene a menos de 2% da faixa
+    soma penalidade proporcional — gene COLADO no limite vicia o comparativo
+    (o estágio 2 da régua com impulso colou kθ1=-1000 e kθ1̇=-40 sem isso)."""
+    penalidade = 0.0
+    for gene, (minimo, maximo) in zip(vetor, LIMITES_DUPLO):
+        faixa = maximo - minimo
+        margem = min(gene - minimo, maximo - gene) / faixa
+        if margem < 0.02:
+            penalidade += 50.0 * (0.02 - margem)
+    return penalidade
+
+
+def avaliar_treino_duplo(vetor):
+    """Avaliador do GA: régua honesta (2 episódios) + penalidade de margem de gene."""
+    return avaliar_duplo(vetor) + _penalidade_de_margem(vetor)
+
+
 def semente_naive():
     """Semente ingênua de PD: magnitudes plausíveis, porém com o sinal de kθ1
     INVERTIDO (empurra na direção da queda) — o GA precisa aprender sinais E
@@ -107,10 +145,13 @@ def semente_naive():
 
 
 def evoluir_duplo(config=None, verboso=False):
-    """GA do duplo: delega ao genético genérico e devolve (melhor, historico)."""
+    """GA do duplo: delega ao genético genérico e devolve (melhor, historico).
+
+    O GA avalia com `avaliar_treino_duplo` (régua honesta + margem de gene);
+    o custo REPORTADO (`avaliar_duplo`) fica puro, sem a penalidade."""
     c = genetico.padrao_config(config)
     c["semente"] = semente_naive()
-    return genetico.evoluir(LIMITES_DUPLO, avaliar_duplo, c, verboso)
+    return genetico.evoluir(LIMITES_DUPLO, avaliar_treino_duplo, c, verboso)
 
 
 def main():
@@ -129,38 +170,37 @@ if __name__ == "__main__":
     main()
 
 # Histórico do melhor custo por geração do ESTÁGIO 2 (pop 12, 25 ger, seed 7,
-# sigma 0.088, continuando do melhor do estágio 1). Curta real de aprendizado:
-# parte do estágio 1 (custo 23.85) e aprendeu sinais e magnitudes (custo 7.56).
+# sigma 0.088, régua honesta padrão + impulso 2 m/s, continuando do estágio 1).
 # Consumidor: /api/treino (visão comparativa). Determinístico: evoluir_duplo
-# com config estágio 2 reproduz exatamente.
+# com config estágio 2 reproduz exatamente (avaliar_treino_duplo).
 TREINO_HISTORICO_DUPLO = [
-    23.85471010946277,
-    23.85471010946277,
-    23.85471010946277,
-    23.85471010946277,
-    23.85471010946277,
-    23.85471010946277,
-    23.85471010946277,
-    23.85471010946277,
-    7.563187906948812,
-    7.563187906948812,
-    7.563187906948812,
-    7.563187906948812,
-    7.563187906948812,
-    7.563187906948812,
-    7.563187906948812,
-    7.563187906948812,
-    7.563187906948812,
-    7.563187906948812,
-    7.563187906948812,
-    7.563187906948812,
-    7.563187906948812,
-    7.563187906948812,
-    7.563187906948812,
-    7.563187906948812,
-    7.563187906948812,
+    128.09240607304287,
+    128.09240607304287,
+    128.09240607304287,
+    128.09240607304287,
+    128.09240607304287,
+    55.154866367869474,
+    55.154866367869474,
+    55.154866367869474,
+    55.154866367869474,
+    39.98921349651543,
+    33.523359038877786,
+    33.523359038877786,
+    31.08323108043483,
+    24.922344565354017,
+    24.922344565354017,
+    24.922344565354017,
+    24.922344565354017,
+    24.231510638608622,
+    20.376910047538843,
+    20.376910047538843,
+    20.376910047538843,
+    20.376910047538843,
+    20.376910047538843,
+    20.376910047538843,
+    20.376910047538843,
 ]
-# Custo REAL da semente PD_NAIVO (sinal invertido) — antes este campo guardava
-# 2257.39, que era o custo do melhor do estágio 1 ANTIGO, não o do PD_NAIVO.
-CUSTO_SEMENTE_DUPLO = 14547.923220805405
-CUSTO_MELHOR_DUPLO = 7.563187906948812
+# Custo REAL da semente PD_NAIVO (sinal invertido) na régua honesta — antes este
+# campo guardava custos da régua SEM impulso (regressão registrada 2026-11-29).
+CUSTO_SEMENTE_DUPLO = 12691.851685563946
+CUSTO_MELHOR_DUPLO = 20.376910047538843

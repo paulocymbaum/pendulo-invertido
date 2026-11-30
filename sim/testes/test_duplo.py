@@ -64,7 +64,7 @@ def test_lqr_recupera_impulso_no_carrinho():
 def test_ga_estagio1_reproduz_o_melhor_conhecido():
     """Guard-rail: o estágio 1 (defaults) reproduz o melhor conhecido (determinístico)."""
     melhor, _ = evoluir_duplo()
-    esperado = [23.87, -16.2, -626.52, -36.02, 1894.72, 215.27]
+    esperado = [-0.37, -29.46, -881.47, -40.0, 2341.36, 289.63]
     assert [round(g, 2) for g in melhor] == esperado
 
 
@@ -76,6 +76,23 @@ def test_pd_evoluido_estabiliza_o_duplo():
         estado = passo_rk4(estado, politica.acao(estado), DT)
     assert abs(float(estado[2])) < 0.05
     assert abs(float(estado[4])) < 0.05
+
+
+def test_pd_evoluido_sobrevive_ao_impulso_da_visao():
+    """REGRESSÃO 2026-11-29: o ótimo do GA na régua SEM impulso (custo 7.56 só no
+    cenário padrão) EXPLODIA com o chute da visão — θ2 = 22 rad e o carrinho a
+    470 m sob impulso de 1.5 m/s. O publicado tem de aguentar o TETO que o
+    servidor aplica (PERTURB_MAX = 2 m/s) sem queda, com o carrinho perto da
+    origem — o GA agora avalia padrão + impulso (avaliar_duplo)."""
+    politica = LqrDuploPolicy(ganhos_k=np.array(PD_EVOLUIDO_DUPLO))
+    estado = np.array([0.0, 2.0, 0.12, -0.04, -0.08, 0.0])
+    for _ in range(400):
+        estado = passo_rk4(estado, limitar_forca(politica.acao(estado)), DT)
+        assert abs(float(estado[2])) <= 1.0, f"θ1 passou da régua: {float(estado[2]):.3f}"
+        assert abs(float(estado[4])) <= 1.0, f"θ2 passou da régua: {float(estado[4]):.3f}"
+    assert abs(float(estado[2])) < 0.25
+    assert abs(float(estado[4])) < 0.25
+    assert abs(float(estado[0])) < 1.0, "o carrinho não pode ficar vagando após o chute"
 
 
 def test_pd_evoluido_nao_satura_nos_limites():
