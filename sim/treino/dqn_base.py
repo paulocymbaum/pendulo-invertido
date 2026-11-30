@@ -15,10 +15,12 @@ import numpy as np
 from controle.rede import ACOES_DISCRETAS, gradiente_q, init_pesos, q_valores
 
 
-def _atualizar_melhor(custo, historico, q_online, melhor, melhor_custo):
-    """Registra o custo no histórico; devolve (melhor_custo, melhorou). Atualiza o checkpoint do melhor em `melhor`."""
+def _atualizar_melhor(custo, historico, q_online, melhor, melhor_custo, estavel_ok=True):
+    """Registra o custo no histórico; devolve (melhor_custo, melhorou). Atualiza o
+    checkpoint do melhor em `melhor` — com `exigir_estavel`, SÓ quando a política
+    cumpre estavel_fn (nunca publicar "melhor" que sacrifica um cenário)."""
     historico.append(round(custo, 4))
-    if melhor_custo is not None and custo >= melhor_custo:
+    if not estavel_ok or (melhor_custo is not None and custo >= melhor_custo):
         return melhor_custo, False
     copiar_para_alvo(q_online, melhor)
     return custo, True
@@ -214,12 +216,16 @@ def _convergiu(estavel_fn, paciencia, melhor, estaveis_consecutivos):
     return bool(estavel_fn(melhor))
 
 
-def _init_tres_redes(rng, tam_entrada):
-    """Devolve (q_online, q_alvo, melhor) com q_alvo/melhor como cópia de q_online."""
-    q_online = init_pesos(rng, tam_entrada=tam_entrada)
-    q_alvo = init_pesos(rng, tam_entrada=tam_entrada)
+def _iniciar_redes(rng, config):
+    """(q_online, q_alvo, melhor): fine-tune parte de config['pesos_iniciais'] (se dado);
+    senão inicializa pela seed. q_alvo/melhor começam como cópia de q_online."""
+    if config.get("pesos_iniciais") is not None:
+        q_online = {chave: np.array(valor, dtype=float) for chave, valor in config["pesos_iniciais"].items()}
+    else:
+        q_online = init_pesos(rng, tam_entrada=config["tam_entrada"])
+    q_alvo = init_pesos(rng, tam_entrada=config["tam_entrada"])
     copiar_para_alvo(q_online, q_alvo)
-    melhor = init_pesos(rng, tam_entrada=tam_entrada)
+    melhor = init_pesos(rng, tam_entrada=config["tam_entrada"])
     copiar_para_alvo(q_online, melhor)
     return q_online, q_alvo, melhor
 
@@ -250,7 +256,7 @@ def treinar_dqn(config, seed, episodios, custo_fn, verboso=False):
     `episodios` é o teto; sem estavel_fn, roda o orçamento cheio.
     """
     rng = np.random.default_rng(seed)
-    q_online, q_alvo, melhor = _init_tres_redes(rng, config["tam_entrada"])
+    q_online, q_alvo, melhor = _iniciar_redes(rng, config)
     estavel_fn = config.get("estavel_fn")
     paciencia_estabilidade = config.get("paciencia_estabilidade", 10)
     melhor_custo = None
@@ -268,11 +274,15 @@ def treinar_dqn(config, seed, episodios, custo_fn, verboso=False):
         custo = custo_fn(q_online)
         if custo_inicial is None:
             custo_inicial = custo
-        melhor_custo, melhorou = _atualizar_melhor(custo, historico, q_online, melhor, melhor_custo)
+        estavel_ok = True
+        if config.get("exigir_estavel") and estavel_fn is not None:
+            estavel_ok = bool(estavel_fn(q_online))
+        melhor_custo, melhorou = _atualizar_melhor(custo, historico, q_online, melhor, melhor_custo, estavel_ok)
         estaveis_consecutivos = 0 if melhorou else estaveis_consecutivos + 1
         if _convergiu(estavel_fn, paciencia_estabilidade, melhor, estaveis_consecutivos):
             parou_por_estabilidade = True
             break
         if verboso and (episodio % 25 == 0 or episodio == episodios - 1):
-            print(f"  episodio {episodio + 1:03d}/{episodios} · melhor {melhor_custo:9.2f} · estaveis {estaveis_consecutivos}")
+            custo_exib = "     —" if melhor_custo is None else f"{melhor_custo:9.2f}"
+            print(f"  episodio {episodio + 1:03d}/{episodios} · melhor {custo_exib} · estaveis {estaveis_consecutivos}")
     return melhor, historico, melhor_custo, custo_inicial, parou_por_estabilidade

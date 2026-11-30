@@ -65,15 +65,32 @@ def test_politica_duplo_usa_as_escalas_do_duplo():
     assert ESCALAS_DUPLO == (3.0, 3.0, np.pi, 5.0, np.pi, 5.0)
 
 
-def test_curriculum_termina_na_perpendicular():
-    """O último estado0 do curriculum é o pior caso pedido: θ1 ≈ π/2 e θ2 = 0.8·θ1."""
-    from treino.reforco_duplo import _estado0_curriculum
+def test_curriculum_cobre_a_vizinhanca_do_estado_do_estudo():
+    """O curriculum amostra o REGIME DO ESTUDO: desvios de θ (0.12–0.37), θ2
+    proporcional e chutes de velocidade — o território comparável do LQR/PD.
+
+    O ramo perpendicular saiu: com o corte honesto de 1 rad, episódio
+    perpendicular morre no 1º passo — sem sinal de aprendizado."""
+    from treino.reforco_duplo import _estado0_do_episodio
 
     rng = np.random.default_rng(1)
-    episodios = 100
-    ultimo = _estado0_curriculum(episodios - 1, episodios, rng)
-    assert ultimo[2] == pytest.approx(np.pi / 2, rel=0.2)
-    assert ultimo[4] == pytest.approx(0.8 * ultimo[2], rel=0.01)
+    com_velocidade = 0
+    maiores_theta = 0
+    for _ in range(200):
+        estado0 = _estado0_do_episodio(0, 200, rng)
+        theta1 = abs(float(estado0[2]))
+        assert theta1 <= 0.37 + 1e-9, "θ1 fica na vizinhança do estado do estudo"
+        assert abs(float(estado0[4])) <= theta1 * 1.5 + 1e-9, "θ2 proporcional a θ1"
+        if (
+            abs(float(estado0[1])) > 0.01
+            or abs(float(estado0[3])) > 0.01
+            or abs(float(estado0[5])) > 0.01
+        ):
+            com_velocidade += 1
+        if theta1 > 0.3:
+            maiores_theta += 1
+    assert com_velocidade >= 100, "deve haver chutes de velocidade"
+    assert maiores_theta >= 10, "deve cobrir desvios maiores de θ"
 
 
 def test_dqn_duplo_publicado_bate_o_sem_controle_com_custo_robusto():
@@ -86,14 +103,45 @@ def test_dqn_duplo_publicado_bate_o_sem_controle_com_custo_robusto():
     assert custo_rede < _custo_robusto_sem_controle() * 0.5
 
 
-def test_episodio_termina_se_alguma_haste_passa_de_pi():
-    """O corte de queda vale para qualquer uma das duas hastes.
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Limitação registrada (2026-11-29): o Double-DQN de 9 degraus + MLP 32 não "
+        "alcança o padrão LQR/PD (|θ|<0.25, sem queda de 1 rad nos 6 cenários do "
+        "estudo) — 5 treinos / ~7 mil episódios, zero políticas estáveis. LQR/PD "
+        "entregam max |θ|≈0.21 com folga. Próximo passo: ação contínua (PPO/DDPG) "
+        "ou degraus finos. Ao resolver, REMOVER este xfail."
+    ),
+)
+def test_checkpoint_publicado_nao_cai_no_estado_do_estudo():
+    """RÉGUA DOS CLÁSSICOS no estado exato do estudo: o checkpoint publicado tem de
+    terminar o episódio SEM queda (|θ| ≤ 1 rad nas duas hastes) — a mesma corrida do
+    comparativo/mede.py. O critério de queda do TREINO (1 rad) e o da publicação
+    agora coincidem; nunca mais publicar checkpoint que cai na régua da comparação."""
+    import numpy as np
+    from controle.rede import RedeNeuralDuploPolicy
+    from fisica.duplo import DT, limitar_forca, passo_rk4
+    from treino.evolucao_duplo import ESTADO_INICIAL_DUPLO
 
-    Com ε=1.0 (ação aleatória) a haste cai bem antes do horizonte de 400 passos.
+    politica = RedeNeuralDuploPolicy(pesos_canonicos())
+    estado = np.array(ESTADO_INICIAL_DUPLO)
+    for _ in range(400):
+        estado = passo_rk4(estado, limitar_forca(politica.acao(estado)), DT)
+        assert abs(float(estado[2])) <= 1.0, f"θ1 caiu: {float(estado[2]):.3f}"
+        assert abs(float(estado[4])) <= 1.0, f"θ2 caiu: {float(estado[4]):.3f}"
+
+
+def test_episodio_termina_se_alguma_haste_passa_da_queda():
+    """O corte de queda vale para qualquer uma das duas hastes — na RÉGUA DOS
+    CLÁSSICOS (1 rad), o MESMO _corte_na_queda usado pelo treino.
+
+    Com ε=1.0 (ação aleatória) a perturbação padrão do estudo cai bem antes do
+    horizonte de 400 passos.
     """
     import numpy as np
     from fisica.duplo import passo_rk4
     from treino.dqn_base import episodio_epsilon_greedy
+    from treino.reforco_duplo import _corte_na_queda
 
     rng = np.random.default_rng(2)
     pesos = init_pesos(rng, tam_entrada=6)
@@ -102,15 +150,15 @@ def test_episodio_termina_se_alguma_haste_passa_de_pi():
         rng,
         1.0,
         400,
-        [0.0, 0.0, np.pi / 2, 0.0, np.pi / 2, 0.0],
+        [0.0, 0.0, 0.12, -0.04, -0.08, 0.0],
         passo_fn=lambda estado, forca: passo_rk4(estado, forca, DT),
         escalas=ESCALAS_DUPLO,
         recompensa_fn=lambda estado, forca: -abs(float(estado[2])) - abs(float(estado[4])),
-        corte_fn=lambda estado: abs(float(estado[2])) > np.pi or abs(float(estado[4])) > np.pi,
+        corte_fn=_corte_na_queda,
     )
     assert len(transicoes) < 400
     ultima_seguinte = transicoes[-1][3]
-    assert abs(float(ultima_seguinte[2])) > np.pi or abs(float(ultima_seguinte[4])) > np.pi
+    assert abs(float(ultima_seguinte[2])) > 1.0 or abs(float(ultima_seguinte[4])) > 1.0
 
 
 def test_treino_duplo_curto_e_deterministico_com_config():
