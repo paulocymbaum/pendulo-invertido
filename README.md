@@ -9,7 +9,10 @@ frontend que anima os pêndulos lado a lado para comparação visual imediata.
 > puro, treinada por **aprendizado por reforço (DQN — sem rótulos, sem especialista)** para
 > recuperar o pêndulo **a partir do pior caso do treino: a haste PERPENDICULAR (θ = π/2)** —
 > regime onde o PID canônico diverge (θ final +5.95 rad). O aprendizado sem gradiente (GA)
-> continua nos competidores `PID_EVOLUTIVO` e `PD_EVOLUTIVO`, e `MPC` segue planejado.
+> continua nos competidores `PID_EVOLUTIVO` e `PD_EVOLUTIVO`, e `MPC` segue planejado. No
+> **DUPLO**, a REDE_NEURAL virou **neuroevolutiva** (MLP de força contínua, ES sobre os pesos):
+> estável sob o impulso da visão e custo 3.78 na régua honesta — abaixo do PD (20.38). O DQN
+> de degraus segue como achado do estudo (limitação registrada em `xfail`).
 > Detalhes nas seções [ML](#aprendizado-de-máquina-ml) e [Próximos passos](#próximos-passos).
 
 ## Sumário
@@ -36,7 +39,7 @@ frontend que anima os pêndulos lado a lado para comparação visual imediata.
 | `PD_EVOLUTIVO` | ML (GA sem gradiente) | 6 ganhos de feedback linear do pêndulo **duplo** evoluídos por GA, em 2 estágios | ✅ implementado |
 | `REDE_NEURAL` | ML (rede + aprendizado por reforço) | MLP `4→32→9` (NumPy puro) treinada por **DQN** para recuperar da haste **perpendicular** (θ=π/2) | ✅ implementado (1 eixo) |
 | `MPC` | controle preditivo | otimização com horizonte rolante | ⏳ planejado (enum do contrato já reserva o nome) |
-| `REDE_NEURAL` | ML (rede treinada) | política parametrizada por rede, treinada com gradiente (PyTorch) | ⏳ planejado (enum do contrato já reserva o nome) |
+| `REDE_NEURAL` | ML (rede neuroevolutiva) | MLP `6→32→1` de força **contínua** (NumPy puro); pesos evoluídos por **ES (1+λ)** na régua honesta do duplo, semente = PD embutido no regime linear | ✅ implementado (duplo) |
 
 **Resumo honesto:** hoje o estudo compara **controle clássico vs. clássico + evolução de ganhos**.
 O GA é a parte de ML (aprendizado sem gradiente, área de computação evolutiva). A comparação
@@ -202,6 +205,37 @@ vale (só lineariza perto da upright) — é exatamente onde a rede neural entra
   resolvem (perpendicular); nos regimes que os clássicos resolvem (estática 0.2 rad), o PID/LQR
   continuam melhores e mais simples. É exatamente o tipo de conclusão que o estudo existe para
   produzir — não para inflar a rede.
+
+### REDE_NEURAL no DUPLO: neuroevolução com força CONTÍNUA
+
+O mesmo DQN no pêndulo **duplo** não alcançou os clássicos: com 9 degraus de 2,5 N o controle
+fino perto da upright é impossível (o menor degrau já é um chute) e o argmax de Q oscila entre
+episódios — 5+ treinos/~7 mil episódios, zero políticas estáveis (limitação registrada como
+`xfail strict` em `testes/test_reforco_duplo.py`; o checkpoint DQN segue no repo como **achado
+do estudo**, com o checkpoint JSON honestamente marcando `parou_por_estabilidade: false`).
+
+A correção troca a CLASSE do algoritmo, não o conceito (a REDE_NEURAL do comparativo ao vivo
+continua sendo uma rede neural):
+
+- **Política** (`controle/rede.py`): MLP `6→32→1` de força **contínua** — a saída única já é
+  newtons (`F_MAX·tanh(·)`), sem degraus: o gargalo nº 1 do DQN desaparece.
+- **Treino** (`treino/evolucao_rede_duplo.py`): **ES (1+λ)** com σ decaindo 8×
+  (`genetico.evoluir_es` — mesma implementação única do GA do estudo, sem gradiente) sobre os
+  **257 pesos**, na régua honesta do estudo (`avaliar_politica_duplo`: perturbação padrão +
+  impulso de 2 m/s — o teto que a visão aplica) + penalidade de margem contra gene colado.
+  O GA vanilla com cruzamento uniforme estagnou em custo 238 (cruzamento destrói estrutura em
+  alta dimensão) — documentado no histórico do módulo.
+- **Semente honesta (warm start)**: a rede parte com o `PD_EVOLUIDO_DUPLO` **embutido nos
+  pesos** — no regime linear da tanh, `w1[i,j]·w2[j]` distribuídos em 32 unidades reproduzem
+  `u = −K·s` exatamente (custo de régua 20.00, igual ao PD). O ES aprende correções não-lineares
+  a partir dela; o elitismo garante nunca piorar. Warm start é inicialização (como o curriculum
+  do DQN), não especialista em runtime — o comparativo segue maçã com maçã.
+- **Resultado**: custo na régua honesta **20.00 (semente) → 3.78** — a REDE_NEURAL **superou o
+  PD_EVOLUTIVO (20.38)** na MESMA régua: as correções não-lineares da rede caem abaixo de
+  qualquer controlador linear. Estável nos 4 cenários medidos (padrão, impulsos 1.5/2.0/3.0 m/s),
+  carrinho parado — guardado por gates (`testes/test_evolucao_rede_duplo.py`: estabilização,
+  impulso teto da visão, genes com margem ≥ 2%, custo canônico batendo a régua, reprodução
+  bit a bit do treino curto).
 
 ### O que NÃO é ML aqui (para não inflar o estudo)
 

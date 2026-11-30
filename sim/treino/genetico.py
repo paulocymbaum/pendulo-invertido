@@ -93,3 +93,34 @@ def evoluir(limites, avaliar, config=None, verboso=False):
             nova.append(mutar(cruzar(pai, mae, rng), limites, rng, c["sigma"]))
         populacao = nova
     return melhor, historico
+
+
+def evoluir_es(limites, avaliar, config=None, verboso=False):
+    """ES (1+λ) com σ decaindo: λ mutantes do MELHOR por geração, sem cruzamento.
+
+    Modo para genes de ALTA dimensão (ex.: pesos de rede — treino/evolucao_rede_duplo.py):
+    cruzamento uniforme entre candidatos de alta dimensão destrói estrutura aprendida
+    (o GA vanilla estagna longe do ótimo); a estratégia de evolução refina a semente
+    com passos gaussianos que encolhem 8× ao longo do treino (σ_g = σ·2^(−3g/G)).
+    Elitismo por construção: o melhor NUNCA piora. Mesma interface e contrato do
+    `evoluir` (devolve (melhor, historico), determinístico pela seed).
+    """
+    c = padrao_config(config)
+    semente = resolver_semente(c["semente"], limites)
+    rng = np.random.default_rng(c["seed"])
+    melhor = list(semente)
+    melhor_custo = float(avaliar(melhor))
+    historico = []
+    geracoes = max(1, c["geracoes"])
+    for geracao in range(geracoes):
+        sigma_g = c["sigma"] * 2.0 ** (-3.0 * geracao / geracoes)
+        historico.append(melhor_custo)
+        if verboso:
+            print(f"  es gen {geracao + 1:02d}: custo {melhor_custo:8.2f} | sigma {sigma_g:.4f}")
+        for _ in range(c["pop"] - 1):
+            candidato = mutar(melhor, limites, rng, sigma_g)
+            custo_c = float(avaliar(candidato))
+            if custo_c < melhor_custo:
+                melhor_custo = custo_c
+                melhor = candidato
+    return melhor, historico

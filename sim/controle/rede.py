@@ -84,6 +84,59 @@ class RedeNeuralDuploPolicy(RedeNeuralPolicy):
     f_max = F_MAX_DUPLO
 
 
+def achatar_pesos(pesos):
+    """Dict de pesos -> vetor plano (o vetor de GENES do GA neuroevolutivo)."""
+    return np.concatenate(
+        [pesos["w1"].ravel(), pesos["b1"], pesos["w2"].ravel(), pesos["b2"]]
+    )
+
+
+def restaurar_pesos(vetor, tam_entrada, tam_oculta=TAM_OCULTA, n_saida=1):
+    """Vetor plano -> dict de pesos (inverso de `achatar_pesos`).
+
+    `n_saida=1` é a política CONTÍNUA (a saída única é a força); o Q-head do
+    DQN continua construível com n_saida=N_ACOES. Falha aberta se o vetor não
+    fecha com a forma pedida (poka-yoke do gene).
+    """
+    vetor = np.asarray(vetor, dtype=float)
+    n_w1 = tam_entrada * tam_oculta
+    n_w2 = tam_oculta * n_saida
+    esperado = n_w1 + tam_oculta + n_w2 + n_saida
+    if vetor.size != esperado:
+        raise ValueError(f"vetor de pesos tem {vetor.size}; esperados {esperado}")
+    inicio_b1 = n_w1
+    inicio_w2 = inicio_b1 + tam_oculta
+    inicio_b2 = inicio_w2 + n_w2
+    return {
+        "w1": vetor[:inicio_b1].reshape(tam_entrada, tam_oculta),
+        "b1": vetor[inicio_b1:inicio_w2],
+        "w2": vetor[inicio_w2:inicio_b2].reshape(tam_oculta, n_saida),
+        "b2": vetor[inicio_b2:],
+    }
+
+
+class RedeNeuralContiguaDuploPolicy(RedeNeuralDuploPolicy):
+    """REDE_NEURAL de ação CONTÍNUA no duplo: a saída única já é a força em newtons
+    (tanh × f_max) — sem os 9 degraus que limitavam o controle fino do DQN.
+
+    Pesos treinados por NEUROEVOLUÇÃO (GA sobre o vetor de pesos, sem gradiente —
+    `treino/evolucao_rede_duplo.py`) na régua honesta do estudo (padrão + impulso
+    do servidor). O Double-DQN de degraus segue no repo como ACHADO do estudo
+    (limitação registrada; ver xfail em test_reforco_duplo) — o comparativo ao
+    vivo consome esta política.
+    """
+
+    descricao = (
+        "MLP (6→32→1) neuroevolutiva: força CONTÍNUA (tanh×f_max), evoluída por "
+        "algoritmo genético na régua honesta (perturbação padrão + impulso 2 m/s) "
+        "— mesma interface ControlPolicy dos clássicos."
+    )
+
+    def acao(self, estado):
+        """Força contínua em N: f_max·tanh(pre-ativação da saída única)."""
+        return float(self.f_max * np.tanh(q_valores(estado, self.pesos, self.escalas)[0]))
+
+
 def gradiente_q(estado, pesos, acao_idx, escalas=ESCALAS_1_EIXO):
     """∂Q_a/∂pesos (para o backprop do MSE no DQN) — mesma forma dos pesos.
 

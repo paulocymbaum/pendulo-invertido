@@ -1,9 +1,9 @@
 """Pendulo invertido DUPLO ao vivo: API local (http.server, stdlib only).
 
 Compara ALGORITMOS DE CONTROLE no duplo em paralelo (mesmo relógio, mesmas
-perturbações): REDE_NEURAL (Double-DQN), LQR (Riccati), PD_EVOLUTIVO (GA) e
-SEM_CONTROLE (referência). O FRONTEND nunca integra dinamica (regra
-`webSemFisica`): envia comandos de perturbacao e renderiza os estados daqui.
+perturbações): REDE_NEURAL (neuroevolução, força contínua), LQR (Riccati),
+PD_EVOLUTIVO (GA) e SEM_CONTROLE (referência). O FRONTEND nunca integra dinamica
+(regra `webSemFisica`): envia comandos de perturbacao e renderiza os estados daqui.
 
 Endpoints:
   GET  /api/duplo/estado  -> snapshot comparativo {t, painel:[{politica, x, th1, th2, forca}]}
@@ -21,11 +21,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 
 from controle.lqr_duplo import LqrDuploPolicy, SemControleDuplo, ganhos_lqr
-from controle.rede import RedeNeuralDuploPolicy
 from fisica.duplo import DT as DT_DUPLO
 from fisica.duplo import limitar_forca as limitar_forca_duplo
 from fisica.duplo import passo_rk4 as passo_rk4_duplo
-from treino.dqn_base import custo_na_perpendicular
 from treino.evolucao_duplo import (
     CUSTO_MELHOR_DUPLO,
     CUSTO_SEMENTE_DUPLO,
@@ -36,8 +34,13 @@ from treino.evolucao_duplo import (
     PD_NAIVO,
     TREINO_HISTORICO_DUPLO,
     avaliar_duplo,
+    avaliar_politica_duplo,
 )
-from treino.reforco_duplo import pesos_canonicos
+from treino.evolucao_rede_duplo import (
+    CUSTO_MELHOR_REDE_DUPLO,
+    CUSTO_SEMENTE_REDE_DUPLO,
+    politica_publicada,
+)
 
 PORTA = 8765
 PERTURB_MAX = 2.0  # m/s, saturacao do impulso por comando (poka-yoke)
@@ -152,30 +155,10 @@ class SimulacaoAprendizado:
             }
 
 
-def custo_rede_neural_duplo(total=None):
-    """Custo da REDE_NEURAL publicada no MESMO formato de `avaliar_duplo` (perpendicular
-    exata, queda |θ| > 1 rad, força saturada na planta) — maçã com maçã na comparação
-    de precisão contra LQR e PD_EVOLUTIVO."""
-
-    def passo(estado, forca):
-        return passo_rk4_duplo(estado, limitar_forca_duplo(forca), DT_DUPLO)
-
-    def thetas(estado):
-        return [abs(float(estado[2])), abs(float(estado[4]))]
-
-    def queda(estado):
-        return abs(float(estado[2])) > 1.0 or abs(float(estado[4])) > 1.0
-
-    passos_total = total or int(round(HORIZONTE / DT_DUPLO))
-    politica = RedeNeuralDuploPolicy(pesos_canonicos())
-    return custo_na_perpendicular(
-        politica,
-        ESTADO_INICIAL_DUPLO,
-        passos_total,
-        passo,
-        thetas,
-        queda,
-    )
+def custo_rede_neural_duplo():
+    """Custo da REDE_NEURAL publicada na MESMA RÉGUA HONESTA dos clássicos do
+    payload (`avaliar_politica_duplo`: padrão + impulso 2 m/s — maçã com maçã)."""
+    return avaliar_politica_duplo(politica_publicada())
 
 
 class ComparativoDuplo:
@@ -187,7 +170,7 @@ class ComparativoDuplo:
     def __init__(self):
         self.lock = threading.Lock()
         self.episodios = [
-            ("REDE_NEURAL", RedeNeuralDuploPolicy(pesos_canonicos())),
+            ("REDE_NEURAL", politica_publicada()),
             ("LQR", LqrDuploPolicy()),
             ("PD_EVOLUTIVO", LqrDuploPolicy(ganhos_k=np.array(PD_EVOLUIDO_DUPLO))),
             ("SEM_CONTROLE", SemControleDuplo()),
@@ -272,7 +255,12 @@ def treino_json():
             "lqr_ganhos": vetor_lqr,
             "lqr_custo": round(avaliar_duplo(vetor_lqr), 4),
             "rede_neural_custo": round(custo_rede_neural_duplo(), 4),
-            "rede_neural_treino": "Double-DQN · replay 20k · sem rótulos nem especialista",
+            "rede_neural_custo_semente": round(CUSTO_SEMENTE_REDE_DUPLO, 4),
+            "rede_neural_custo_melhor": round(CUSTO_MELHOR_REDE_DUPLO, 4),
+            "rede_neural_treino": (
+                "Neuroevolução (GA sobre os 257 pesos da MLP) · força contínua · "
+                "régua honesta: padrão + impulso 2 m/s · 2 estágios (40+30 ger)"
+            ),
         },
     }
     return _TREINO_CACHE

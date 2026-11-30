@@ -39,6 +39,8 @@ export interface TreinoDuplo {
   lqr_ganhos: number[];
   lqr_custo: number;
   rede_neural_custo: number;
+  rede_neural_custo_semente?: number;
+  rede_neural_custo_melhor?: number;
   rede_neural_treino: string;
 }
 

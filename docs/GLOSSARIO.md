@@ -26,6 +26,9 @@
 | **TipoPolitica** | Enum canônico no contrato — valores EXATOS, nunca renomear |
 | **seed** | Semente determinística registrada nos metadados; mesma seed → mesma trajetória |
 | **horizonte** | Duração fixa da simulação de um experimento (mesma para todas as políticas) |
+| **neuroevolução (ES 1+λ)** | Treino de pesos de rede por estratégia de evolução: λ mutantes do melhor por geração, σ decaindo, sem cruzamento (`genetico.evoluir_es`) — modo para genes de alta dimensão |
+| **warm start** | Semente de treino que já carrega uma solução válida (ex.: PD embutido na MLP no regime linear da tanh); é inicialização documentada, não especialista em runtime |
+| **régua honesta** | Avaliador de treino idêntico ao cenário da comparação (padrão + impulso 2 m/s no duplo) — otimizar régua diferente vicia o comparativo (regressões registradas de 2026-11-29) |
 
 ## Experimento e contrato
 

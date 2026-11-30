@@ -73,9 +73,10 @@ def para_politica(genes):
     return LqrDuploPolicy(ganhos_k=np.array(genes))
 
 
-def _custo_episodio_duplo(vetor, estado_inicial, passos_total):
-    """Custo de UM episódio do duplo (queda 1 rad + erros + esforço + deslocamento)."""
-    politica = para_politica(vetor)
+def custo_episodio_politica(politica, estado_inicial, passos_total):
+    """Custo de UM episódio para QUALQUER ControlPolicy (queda 1 rad + erros +
+    esforço + deslocamento). Régua única do treino — PD e REDE_NEURAL avaliadas
+    pela MESMA função (maçã com maçã)."""
     estado = np.array(estado_inicial)
     soma_theta = 0.0
     soma_forca = 0.0
@@ -99,24 +100,42 @@ def _custo_episodio_duplo(vetor, estado_inicial, passos_total):
     return custo
 
 
-def avaliar_duplo(vetor, total=None):
-    """Custo do treino (MENOR é melhor): média de DOIS episódios do estudo.
+def _custo_episodio_duplo(vetor, estado_inicial, passos_total):
+    """Custo de UM episódio do duplo (delega à régua de política)."""
+    return custo_episodio_politica(para_politica(vetor), estado_inicial, passos_total)
+
+
+def estado_impulso_duplo():
+    """Condição inicial do episódio de impulso: o MESMO chute da visão ao vivo."""
+    return [
+        0.0,
+        IMPULSO_AO_VIVO_DUPLO,
+        ESTADO_INICIAL_DUPLO[2],
+        ESTADO_INICIAL_DUPLO[3],
+        ESTADO_INICIAL_DUPLO[4],
+        ESTADO_INICIAL_DUPLO[5],
+    ]
+
+
+def avaliar_politica_duplo(politica, total=None):
+    """Régua honesta para política PRONTA (MENOR é melhor): média de DOIS episódios.
 
     (a) perturbação padrão do comparativo e (b) impulso de 2 m/s no carrinho —
     o MESMO chute que a visão ao vivo aplica (PERTURB_MAX do servidor). Sem o
-    episódio (b), o GA evolui ganhos que EXPLODEM com o impulso do usuário:
-    o ótimo anterior (custo 7.56 só no padrão) atingia θ2 = 22 rad com o
+    episódio (b), o GA evolui soluções que EXPLODEM com o impulso do usuário:
+    o ótimo anterior do PD (custo 7.56 só no padrão) atingia θ2 = 22 rad com o
     carrinho a 470 m sob impulso de 1.5 m/s — ótimo na régua sem chute
     (regressão registrada em 2026-11-29). Espelho do `evolucao.py` (1 eixo),
     que já avaliava estática + impulso."""
     passos_total = total or int(round(HORIZONTE / DT))
-    padrao = _custo_episodio_duplo(vetor, ESTADO_INICIAL_DUPLO, passos_total)
-    chutado = _custo_episodio_duplo(
-        vetor,
-        [0.0, IMPULSO_AO_VIVO_DUPLO, ESTADO_INICIAL_DUPLO[2], ESTADO_INICIAL_DUPLO[3], ESTADO_INICIAL_DUPLO[4], ESTADO_INICIAL_DUPLO[5]],
-        passos_total,
-    )
+    padrao = custo_episodio_politica(politica, ESTADO_INICIAL_DUPLO, passos_total)
+    chutado = custo_episodio_politica(politica, estado_impulso_duplo(), passos_total)
     return (padrao + chutado) / 2.0
+
+
+def avaliar_duplo(vetor, total=None):
+    """Custo do treino do PD (MENOR é melhor): delega à régua de política."""
+    return avaliar_politica_duplo(para_politica(vetor), total)
 
 
 def _penalidade_de_margem(vetor):
