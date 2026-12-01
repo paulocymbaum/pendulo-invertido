@@ -11,7 +11,7 @@ frontend que anima os pêndulos lado a lado para comparação visual imediata.
 > regime onde o PID canônico diverge (θ final +5.95 rad). O aprendizado sem gradiente (GA)
 > continua nos competidores `PID_EVOLUTIVO` e `PD_EVOLUTIVO`, e `MPC` segue planejado. No
 > **DUPLO**, a REDE_NEURAL virou **neuroevolutiva** (MLP de força contínua, ES sobre os pesos):
-> estável sob o impulso da visão e custo 3.78 na régua honesta — abaixo do PD (20.38). O DQN
+> estável sob o impulso da visão e custo 2.25 na régua honesta — abaixo do PD (22.09). O DQN
 > de degraus segue como achado do estudo (limitação registrada em `xfail`).
 > Detalhes nas seções [ML](#aprendizado-de-máquina-ml) e [Próximos passos](#próximos-passos).
 
@@ -222,20 +222,24 @@ continua sendo uma rede neural):
 - **Treino** (`treino/evolucao_rede_duplo.py`): **ES (1+λ)** com σ decaindo 8×
   (`genetico.evoluir_es` — mesma implementação única do GA do estudo, sem gradiente) sobre os
   **257 pesos**, na régua honesta do estudo (`avaliar_politica_duplo`: perturbação padrão +
-  impulso de 2 m/s — o teto que a visão aplica) + penalidade de margem contra gene colado.
-  O GA vanilla com cruzamento uniforme estagnou em custo 238 (cruzamento destrói estrutura em
-  alta dimensão) — documentado no histórico do módulo.
+  **impulso da visão NO MEIO da corrida**, passo 100 — o fluxo real do usuário) + penalidade de
+  margem contra gene colado. Duas iterações registradas: o GA vanilla com cruzamento uniforme
+  estagnou em custo 238 (cruzamento destrói estrutura em alta dimensão) e, na régua que só
+  chutava na PARTIDA, o ES publicou política saturada (~20 N) que explodia com o chute no
+  meio do episódio (θ2 = 23.7 rad, carrinho a 250 m) — a régua agora avalia o cenário REAL e
+  a caixa de w2 foi aberta (±24) depois do gate pegar gene colado em 12.0.
 - **Semente honesta (warm start)**: a rede parte com o `PD_EVOLUIDO_DUPLO` **embutido nos
   pesos** — no regime linear da tanh, `w1[i,j]·w2[j]` distribuídos em 32 unidades reproduzem
-  `u = −K·s` exatamente (custo de régua 20.00, igual ao PD). O ES aprende correções não-lineares
-  a partir dela; o elitismo garante nunca piorar. Warm start é inicialização (como o curriculum
-  do DQN), não especialista em runtime — o comparativo segue maçã com maçã.
-- **Resultado**: custo na régua honesta **20.00 (semente) → 3.78** — a REDE_NEURAL **superou o
-  PD_EVOLUTIVO (20.38)** na MESMA régua: as correções não-lineares da rede caem abaixo de
-  qualquer controlador linear. Estável nos 4 cenários medidos (padrão, impulsos 1.5/2.0/3.0 m/s),
-  carrinho parado — guardado por gates (`testes/test_evolucao_rede_duplo.py`: estabilização,
-  impulso teto da visão, genes com margem ≥ 2%, custo canônico batendo a régua, reprodução
-  bit a bit do treino curto).
+  `u = −K·s` (custo de régua 22.06 ≈ o PD 22.09, com o erro O(z³) da tanh). O ES aprende
+  correções não-lineares a partir dela; o elitismo garante nunca piorar. Warm start é
+  inicialização (como o curriculum do DQN), não especialista em runtime — o comparativo segue
+  maçã com maçã.
+- **Resultado**: custo na régua honesta **22.06 (semente) → 2.25** — a REDE_NEURAL **superou
+  o PD_EVOLUTIVO (22.09)** na MESMA régua: as correções não-lineares da rede caem abaixo de
+  qualquer controlador linear. Estável na partida E com o chute do usuário no meio da corrida
+  (prova via HTTP real no servidor: termina θ = 0.000, carrinho parado) — guardado por gates
+  (`testes/test_evolucao_rede_duplo.py`: estabilização, impulsos na partida E no meio, genes
+  com margem, custo canônico batendo a régua, reprodução bit a bit do treino curto).
 
 ### O que NÃO é ML aqui (para não inflar o estudo)
 

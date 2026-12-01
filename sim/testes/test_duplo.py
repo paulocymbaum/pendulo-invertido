@@ -4,7 +4,13 @@ import numpy as np
 
 from controle.lqr_duplo import LqrDuploPolicy
 from fisica.duplo import DT, energia, limitar_forca, passo_rk4
-from treino.evolucao_duplo import LIMITES_DUPLO, PD_EVOLUIDO_DUPLO, evoluir_duplo
+from treino.evolucao_duplo import (
+    IMPULSO_AO_VIVO_DUPLO,
+    LIMITES_DUPLO,
+    PASSO_IMPULSO_MEIO,
+    PD_EVOLUIDO_DUPLO,
+    evoluir_duplo,
+)
 
 
 def test_determinismo():
@@ -64,7 +70,7 @@ def test_lqr_recupera_impulso_no_carrinho():
 def test_ga_estagio1_reproduz_o_melhor_conhecido():
     """Guard-rail: o estágio 1 (defaults) reproduz o melhor conhecido (determinístico)."""
     melhor, _ = evoluir_duplo()
-    esperado = [-0.37, -29.46, -881.47, -40.0, 2341.36, 289.63]
+    esperado = [6.51, -22.65, -642.69, -17.78, 1658.06, 209.13]
     assert [round(g, 2) for g in melhor] == esperado
 
 
@@ -93,6 +99,22 @@ def test_pd_evoluido_sobrevive_ao_impulso_da_visao():
     assert abs(float(estado[2])) < 0.25
     assert abs(float(estado[4])) < 0.25
     assert abs(float(estado[0])) < 1.0, "o carrinho não pode ficar vagando após o chute"
+
+
+def test_pd_evoluido_sobrevive_ao_impulso_no_meio_da_corrida():
+    """FLUXO REAL da visão (regressão 2026-11-30): impulso do mouse NO MEIO da
+    corrida — o cenário que a régua de treino agora avalia para TODOS."""
+    politica = LqrDuploPolicy(ganhos_k=np.array(PD_EVOLUIDO_DUPLO))
+    estado = np.array([0.0, 0.0, 0.12, -0.04, -0.08, 0.0])
+    for k in range(400):
+        if k == PASSO_IMPULSO_MEIO:
+            estado[1] += IMPULSO_AO_VIVO_DUPLO
+        estado = passo_rk4(estado, limitar_forca(politica.acao(estado)), DT)
+        assert abs(float(estado[2])) <= 1.0, f"θ1 passou da régua: {float(estado[2]):.3f}"
+        assert abs(float(estado[4])) <= 1.0, f"θ2 passou da régua: {float(estado[4]):.3f}"
+    assert abs(float(estado[2])) < 0.25
+    assert abs(float(estado[4])) < 0.25
+    assert abs(float(estado[0])) < 1.0
 
 
 def test_pd_evoluido_nao_satura_nos_limites():

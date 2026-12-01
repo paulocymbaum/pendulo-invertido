@@ -31,35 +31,35 @@ IMPULSO_AO_VIVO_DUPLO = 2.0  # m/s — o MESMO teto de impulso da visão (PERTUR
 PD_NAIVO = [10.0, 0.0, 120.0, 5.0, -150.0, -10.0]  # semente ingênua de verdade: sinal de th1 INVERTIDO (empurra na direção da queda) — o GA precisa aprender sinais e magnitudes
 
 # MELHOR DO ESTÁGIO 1 (defaults do genetico: pop 10, 10 ger, seed 42, sigma 0.12,
-# régua honesta: padrão + impulso 2 m/s). Consumidor: animação "treino duplo
-# (gravado)" (fase 1). Guard-rail: test_duplo garante que evoluir_duplo()
+# régua honesta: padrão + impulso da visão NO MEIO da corrida). Consumidor: animação
+# "treino duplo (gravado)" (fase 1). Guard-rail: test_duplo garante que evoluir_duplo()
 # reproduz exatamente estes ganhos.
 ESTAGIO1_EVOLUIDO_DUPLO = [
-    -0.36895960220480006,
-    -29.462551771077944,
-    -881.4653212725393,
-    -40.0,
-    2341.358947476725,
-    289.62589667970684,
+    6.513513320647723,
+    -22.653118200956946,
+    -642.6851207265377,
+    -17.778984548818276,
+    1658.0641358745374,
+    209.12506479077945,
 ]
 
-# MELHOR FINAL DO TREINO CANÔNICO EM 2 ESTÁGIOS na RÉGUA HONESTA (padrão +
-# impulso 2 m/s + penalidade de margem de gene): estágio 2 pop 12, 25 ger, seed 7,
-# sigma 0.088, semente = melhor do estágio 1. Custo 12691.85 (semente PD_NAIVO) →
-# 20.38 (com impulso) — e o ótimo anterior (7.56 na régua SEM impulso) EXPLODIA
-# com o chute da visão (θ2 = 22 rad, carrinho a 470 m sob impulso 1.5).
-# Estável nos 4 cenários medidos: padrão 19.2 · impulso 1.5 → 20.5 · impulso 3.0
-# → 21.0 · vx 0.8 → 19.9 (todos sem queda, carrinho parado).
+# MELHOR FINAL DO TREINO CANÔNICO EM 2 ESTÁGIOS na RÉGUA HONESTA (padrão + impulso
+# da visão NO MEIO da corrida — passo 100, t = 2 s — + penalidade de margem de gene):
+# estágio 2 pop 12, 25 ger, seed 7, sigma 0.088, semente = melhor do estágio 1.
+# Custo 13966.03 (semente PD_NAIVO) → 22.09.
+# REGRESSÃO 2026-11-30: a régua anterior avaliava o impulso só na PARTIDA e deixou
+# publicar políticas que EXPLODIAM com o chute no meio do episódio (o fluxo real do
+# usuário na visão). O PD atual aguenta o meio-impulso (gate dedicado).
 # Consumidor: ComparativoDuplo no servidor ao vivo (painel PD_EVOLUTIVO).
-# Guard-rail: test_duplo garante que a política estabiliza o duplo e que NENHUM gene
-# fica colado no limite (gene == bound vicia o comparativo GA×LQR).
+# Guard-rail: test_duplo garante estabilização padrão + impulsos (partida e meio da
+# corrida) e que NENHUM gene fica colado no limite.
 PD_EVOLUIDO_DUPLO = [
-    15.488422466278744,
-    14.493210482657888,
-    -935.2727230528254,
-    -27.86619490349741,
-    1886.290954836304,
-    138.6319616314013,
+    28.84632350550909,
+    10.636570957292987,
+    -860.3434596429553,
+    -25.439690572531436,
+    1133.21746939276,
+    80.84989980818541,
 ]
 
 
@@ -73,15 +73,25 @@ def para_politica(genes):
     return LqrDuploPolicy(ganhos_k=np.array(genes))
 
 
-def custo_episodio_politica(politica, estado_inicial, passos_total):
+def _aplicar_impulso_de_visao(estado, passo_atual, impulso_no_passo):
+    """Δv da visão (IMPULSO_AO_VIVO_DUPLO) no carrinho quando o passo coincide —
+    o fluxo real do usuário na animação: ele chuta no MEIO da corrida."""
+    if impulso_no_passo is not None and passo_atual == impulso_no_passo:
+        estado[1] += IMPULSO_AO_VIVO_DUPLO
+
+
+def custo_episodio_politica(politica, estado_inicial, passos_total, impulso_no_passo=None):
     """Custo de UM episódio para QUALQUER ControlPolicy (queda 1 rad + erros +
     esforço + deslocamento). Régua única do treino — PD e REDE_NEURAL avaliadas
-    pela MESMA função (maçã com maçã)."""
+    pela MESMA função (maçã com maçã).
+
+    `impulso_no_passo`: quando dado, aplica o impulso da visão NO MEIO da corrida."""
     estado = np.array(estado_inicial)
     soma_theta = 0.0
     soma_forca = 0.0
     caiu = False
-    for _ in range(passos_total):
+    for k in range(passos_total):
+        _aplicar_impulso_de_visao(estado, k, impulso_no_passo)
         forca = limitar_forca(politica.acao(estado))
         soma_theta += abs(float(estado[2])) + abs(float(estado[4]))
         soma_forca += abs(float(forca))
@@ -106,7 +116,7 @@ def _custo_episodio_duplo(vetor, estado_inicial, passos_total):
 
 
 def estado_impulso_duplo():
-    """Condição inicial do episódio de impulso: o MESMO chute da visão ao vivo."""
+    """Condição inicial do episódio de impulso na PARTIDA (consumido pelos gates)."""
     return [
         0.0,
         IMPULSO_AO_VIVO_DUPLO,
@@ -117,20 +127,24 @@ def estado_impulso_duplo():
     ]
 
 
+PASSO_IMPULSO_MEIO = 100  # t = 2 s — o usuário chuta no MEIO da corrida da visão
+
+
 def avaliar_politica_duplo(politica, total=None):
     """Régua honesta para política PRONTA (MENOR é melhor): média de DOIS episódios.
 
-    (a) perturbação padrão do comparativo e (b) impulso de 2 m/s no carrinho —
-    o MESMO chute que a visão ao vivo aplica (PERTURB_MAX do servidor). Sem o
-    episódio (b), o GA evolui soluções que EXPLODEM com o impulso do usuário:
-    o ótimo anterior do PD (custo 7.56 só no padrão) atingia θ2 = 22 rad com o
-    carrinho a 470 m sob impulso de 1.5 m/s — ótimo na régua sem chute
-    (regressão registrada em 2026-11-29). Espelho do `evolucao.py` (1 eixo),
-    que já avaliava estática + impulso."""
+    (a) perturbação padrão do comparativo e (b) padrão + IMPULSO DA VISÃO NO MEIO
+    da corrida (passo 100, Δv = PERTURB_MAX) — o fluxo REAL do usuário na animação:
+    ele chuta a qualquer momento, não só na partida. A régua anterior (impulso só
+    na PARTIDA) deixou publicar uma política saturada (~20 N) que EXPLODIA com o
+    chute no meio do episódio — θ2 = 23.7 rad, carrinho a 250 m, enquanto LQR e PD
+    aguentavam o MESMO cenário (regressão registrada em 2026-11-30)."""
     passos_total = total or int(round(HORIZONTE / DT))
     padrao = custo_episodio_politica(politica, ESTADO_INICIAL_DUPLO, passos_total)
-    chutado = custo_episodio_politica(politica, estado_impulso_duplo(), passos_total)
-    return (padrao + chutado) / 2.0
+    meio_impulso = custo_episodio_politica(
+        politica, ESTADO_INICIAL_DUPLO, passos_total, impulso_no_passo=PASSO_IMPULSO_MEIO
+    )
+    return (padrao + meio_impulso) / 2.0
 
 
 def avaliar_duplo(vetor, total=None):
@@ -189,37 +203,39 @@ if __name__ == "__main__":
     main()
 
 # Histórico do melhor custo por geração do ESTÁGIO 2 (pop 12, 25 ger, seed 7,
-# sigma 0.088, régua honesta padrão + impulso 2 m/s, continuando do estágio 1).
-# Consumidor: /api/treino (visão comparativa). Determinístico: evoluir_duplo
-# com config estágio 2 reproduz exatamente (avaliar_treino_duplo).
+# sigma 0.088, régua honesta padrão + impulso da visão NO MEIO da corrida,
+# continuando do estágio 1). Consumidor: /api/treino (visão comparativa).
+# Determinístico: evoluir_duplo com config estágio 2 reproduz exatamente
+# (avaliar_treino_duplo).
 TREINO_HISTORICO_DUPLO = [
-    128.09240607304287,
-    128.09240607304287,
-    128.09240607304287,
-    128.09240607304287,
-    128.09240607304287,
-    55.154866367869474,
-    55.154866367869474,
-    55.154866367869474,
-    55.154866367869474,
-    39.98921349651543,
-    33.523359038877786,
-    33.523359038877786,
-    31.08323108043483,
-    24.922344565354017,
-    24.922344565354017,
-    24.922344565354017,
-    24.922344565354017,
-    24.231510638608622,
-    20.376910047538843,
-    20.376910047538843,
-    20.376910047538843,
-    20.376910047538843,
-    20.376910047538843,
-    20.376910047538843,
-    20.376910047538843,
+    60.32767199967343,
+    60.32767199967343,
+    60.32767199967343,
+    60.32767199967343,
+    60.32767199967343,
+    60.32767199967343,
+    60.32767199967343,
+    45.69431997374383,
+    45.69431997374383,
+    45.69431997374383,
+    34.34007184025685,
+    26.66973649257288,
+    26.66973649257288,
+    26.66973649257288,
+    26.171607052338974,
+    22.124514539149647,
+    22.124514539149647,
+    22.124514539149647,
+    22.124514539149647,
+    22.124514539149647,
+    22.124514539149647,
+    22.124514539149647,
+    22.124514539149647,
+    22.124514539149647,
+    22.124514539149647,
 ]
 # Custo REAL da semente PD_NAIVO (sinal invertido) na régua honesta — antes este
-# campo guardava custos da régua SEM impulso (regressão registrada 2026-11-29).
-CUSTO_SEMENTE_DUPLO = 12691.851685563946
-CUSTO_MELHOR_DUPLO = 20.376910047538843
+# campo guardava custos da régua SEM impulso e depois da régua de impulso-na-partida
+# (regressões registradas 2026-11-29 e 2026-11-30).
+CUSTO_SEMENTE_DUPLO = 13966.026579789093
+CUSTO_MELHOR_DUPLO = 22.085911617892073
