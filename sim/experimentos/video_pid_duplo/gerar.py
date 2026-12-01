@@ -7,7 +7,8 @@ todos) → voz neural por cena (`edge-tts`, sem credencial) → um PNG por frame
 
 Uso (fora do venv do projeto — precisa de matplotlib/edge-tts, ver roteiro do vídeo):
   cd sim && MPLBACKEND=Agg python -m experimentos.video_pid_duplo.gerar --saida /tmp/video_pid
-Flags: --sem-voz (teste rápido de render). O impulso entra no início da ÚLTIMA cena.
+Flags: --sem-voz (teste rápido de render). DUAS perturbações do usuário (frações
+FRACOES_IMPULSO do vídeo) animam as cenas do estudo inteiras.
 """
 
 import argparse
@@ -34,10 +35,11 @@ VOZ_RATE = "+22%"
 FPS = 25
 GAP_CENA = 0.5
 IMPULSO = 2.0
-MARGEM_IMPULSO_S = 0.5
 PALETA = roteiro.CORES
 CLASSICOS = ["P", "PI", "PD", "PID"]
 ESTUDO = ["LQR · Riccati", "PD_EVOLUTIVO · GA", "REDE_NEURAL · MLP"]
+# Dois chutes do usuário (frações do vídeo): animam as cenas do estudo inteiras.
+FRACOES_IMPULSO = (0.48, 0.82)
 LEGENDAS = {
     "P": "proporcional — sem freio",
     "PI": "proporcional + integral",
@@ -105,15 +107,18 @@ def duracoes_cenas(pasta, sem_voz):
     return duracoes
 
 
-def simular(nomes, controladores, total, t_impulso):
-    """Roda TODAS as políticas em paralelo; devolve (estados, θ1 por política)."""
+def simular(nomes, controladores, total, impulsos_s):
+    """Roda TODAS as políticas em paralelo; devolve (trilhas, passos dos impulsos).
+
+    `impulsos_s` = tempos (s) dos chutes do usuário — DUAS perturbações para o
+    vídeo (o fluxo real da visão: o usuário chuta a qualquer momento)."""
     estados = [np.array([0.0, 0.0, 0.12, -0.04, -0.08, 0.0]) for _ in controladores]
     passos_total = int(total / DT) + 1
-    passo_impulso = int(t_impulso / DT)
+    passos_impulso = [int(t / DT) for t in impulsos_s]
     trilhas_estado = [[] for _ in controladores]
     trilhas_theta1 = [[] for _ in controladores]
     for passo in range(passos_total):
-        if passo == passo_impulso:
+        if passo in passos_impulso:
             for estado in estados:
                 estado[1] += IMPULSO
         for indice, controlador in enumerate(controladores):
@@ -122,7 +127,7 @@ def simular(nomes, controladores, total, t_impulso):
             trilhas_estado[indice].append(estados[indice].copy())
             trilhas_theta1[indice].append(float(estados[indice][2]))
     trilhas = dict(zip(nomes, zip(trilhas_estado, trilhas_theta1)))
-    return trilhas, passo_impulso
+    return trilhas, passos_impulso
 
 
 def montar_paineis(cena, trilhas, passos_frame):
@@ -138,6 +143,7 @@ def montar_paineis(cena, trilhas, passos_frame):
                 "cor": PALETA[nome],
                 "legenda": LEGENDAS[nome],
                 "estado": estado,
+                "x_abs": float(estado[0]),
                 "caiu": abs(float(estado[2])) > 1.0 or abs(float(estado[4])) > 1.0,
                 "trajetoria_theta1": np.array(trilha_theta1),
             }
@@ -145,8 +151,9 @@ def montar_paineis(cena, trilhas, passos_frame):
     return paineis
 
 
-def renderizar(pasta, duracoes, trilhas, passo_impulso):
+def renderizar(pasta, duracoes, trilhas, passos_impulso):
     """Um PNG por frame (numeração global); cada cena mostra as suas políticas."""
+    impulsos_s = [passo * DT for passo in passos_impulso]
     inicio_cena = 0.0
     numero_frame = 0
     for indice, duracao in enumerate(duracoes):
@@ -154,7 +161,7 @@ def renderizar(pasta, duracoes, trilhas, passo_impulso):
         for _ in range(int(round(duracao * FPS))):
             t_sim = inicio_cena + numero_frame / FPS
             paineis = montar_paineis(cena, trilhas, int(t_sim / DT))
-            contexto = {"t_sim": t_sim, "total": sum(duracoes), "t_impulso": passo_impulso * DT}
+            contexto = {"t_sim": t_sim, "total": sum(duracoes), "t_impulso": impulsos_s}
             render.frame(pasta / f"frame_{numero_frame:05d}.png", paineis, cena, contexto)
             numero_frame += 1
         inicio_cena += duracao
@@ -217,15 +224,15 @@ def main():
     pasta.mkdir(parents=True, exist_ok=True)
     duracoes = duracoes_cenas(pasta, argumentos.sem_voz)
     total = sum(duracoes)
-    t_impulso = total - duracoes[-1] + MARGEM_IMPULSO_S
-    print(f"cenas: {[round(d, 2) for d in duracoes]} | total {total:.1f}s | impulso em {t_impulso:.1f}s")
+    impulsos_s = [total * fracao for fracao in FRACOES_IMPULSO]
+    print(f"cenas: {[round(d, 2) for d in duracoes]} | total {total:.1f}s | impulsos em {[round(t, 1) for t in impulsos_s]}s")
     nomes, controladores = _politicas_do_video()
-    trilhas, passo_impulso = simular(nomes, controladores, total, t_impulso)
-    total_frames = renderizar(pasta, duracoes, trilhas, passo_impulso)
+    trilhas, passos_impulso = simular(nomes, controladores, total, impulsos_s)
+    total_frames = renderizar(pasta, duracoes, trilhas, passos_impulso)
     print(f"frames: {total_frames}")
     if not argumentos.sem_voz:
         final = montar_video(pasta, duracoes)
-        meta = {"duracoes": duracoes, "fps": FPS, "impulso_s": passo_impulso * DT, "politicas": nomes}
+        meta = {"duracoes": duracoes, "fps": FPS, "impulso_s": [p * DT for p in passos_impulso], "politicas": nomes}
         (pasta / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
         print("vídeo:", final)
     print("ok")

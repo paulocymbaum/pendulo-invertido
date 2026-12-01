@@ -30,15 +30,31 @@ EIXO_CURVAS = {"estudo": [0.05, 0.05, 0.90, 0.28], "classicos": [0.06, 0.055, 0.
 
 
 def _pontos_hastes(estado):
-    x, _, th1, _, th2, _ = (float(v) for v in estado)
-    j0 = (x, 0.0)
-    j1 = (x + COMPRIMENTO * np.sin(th1), COMPRIMENTO * np.cos(th1))
+    """Pêndulo com o carrinho SEMPRE no centro (câmera segue): a posição absoluta
+    vai como texto no painel — sem isso, os caídos (P/PI) voam do quadro e o
+    painel fica vazio por dezenas de segundos."""
+    _, _, th1, _, th2, _ = (float(v) for v in estado)
+    j0 = (0.0, 0.0)
+    j1 = (COMPRIMENTO * np.sin(th1), COMPRIMENTO * np.cos(th1))
     j2 = (j1[0] + COMPRIMENTO * np.sin(th2), j1[1] + COMPRIMENTO * np.cos(th2))
     return j0, j1, j2
 
 
-def _desenhar_hastes(ax, estado, cor):
+def _desenhar_trilho(ax, x_abs):
+    """Trilho com marcas deslocando por −x_abs: dá a sensação de movimento."""
+    y = -ALTURA_CARRINHO
+    ax.plot([-1.0, 1.0], [y, y], lw=2, color="#4a5178")
+    passo = 0.25
+    base = np.floor(x_abs / passo) * passo
+    for k in range(-6, 7):
+        marca = base + k * passo - x_abs
+        if -1.0 <= marca <= 1.0:
+            ax.plot([marca, marca], [y, y - 0.06], lw=1.5, color="#5a6290")
+
+
+def _desenhar_hastes(ax, estado, cor, x_abs):
     j0, j1, j2 = _pontos_hastes(estado)
+    _desenhar_trilho(ax, x_abs)
     ax.plot([j0[0], j1[0]], [j0[1], j1[1]], lw=4, color=cor, solid_capstyle="round")
     ax.plot([j1[0], j2[0]], [j1[1], j2[1]], lw=3, color=cor, alpha=0.85)
     ax.scatter([j0[0], j1[0], j2[0]], [j0[1], j1[1], j2[1]], s=[110, 60, 60], color=TINTA, zorder=5)
@@ -49,7 +65,12 @@ def _desenhar_hastes(ax, estado, cor):
         color=TINTA,
     )
     ax.add_patch(carrinho)
-    ax.plot([-1.0, 1.0], [-ALTURA_CARRINHO, -ALTURA_CARRINHO], lw=2, color="#4a5178")
+
+
+def _texto_posicao(x_abs):
+    if abs(x_abs) >= 1000.0:
+        return f"x = {x_abs / 1000.0:.1f} km"
+    return f"x = {x_abs:.2f} m"
 
 
 def _desenhar_painel(ax, painel):
@@ -61,19 +82,21 @@ def _desenhar_painel(ax, painel):
     for borda in ax.spines.values():
         borda.set_color(painel["cor"])
         borda.set_linewidth(2.5)
-    _desenhar_hastes(ax, painel["estado"], painel["cor"])
+    _desenhar_hastes(ax, painel["estado"], painel["cor"], painel["x_abs"])
     ax.set_title(painel["nome"], fontsize=24, color=painel["cor"], fontweight="bold", pad=6)
     ax.text(0.0, -0.19, painel["legenda"], fontsize=12, color="#9aa3c7", ha="center")
+    ax.text(0.94, 0.95, _texto_posicao(painel["x_abs"]), fontsize=11, color="#9aa3c7", ha="right")
     if painel["caiu"]:
         ax.text(0.0, 0.45, "CAIU", fontsize=40, color="#ff5252", ha="center", fontweight="bold", alpha=0.9)
 
 
-def _regua_e_impulso(ax, t_sim, t_impulso):
+def _regua_e_impulso(ax, t_sim, impulsos):
     ax.axhline(REGUA, ls="--", lw=1, color="#5a6290")
     ax.axhline(-REGUA, ls="--", lw=1, color="#5a6290")
-    if t_impulso is not None and t_sim >= t_impulso:
-        ax.axvline(t_impulso, lw=2, color="#ffd54f")
-        ax.text(t_impulso + 0.15, 0.85, "IMPULSO 2 m/s", fontsize=15, color="#ffd54f")
+    for t_impulso in impulsos:
+        if t_sim >= t_impulso:
+            ax.axvline(t_impulso, lw=2, color="#ffd54f")
+            ax.text(t_impulso + 0.15, 0.85, "IMPULSO", fontsize=14, color="#ffd54f")
 
 
 def _desenhar_curvas(ax, paineis, t_sim, t_impulso):
