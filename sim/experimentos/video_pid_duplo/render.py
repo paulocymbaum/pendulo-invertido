@@ -1,7 +1,9 @@
-"""Renderiza um FRAME do vídeo vertical 1080×1920: 4 painéis 2×2 + curvas θ1(t).
+"""Renderiza um FRAME do vídeo horizontal 1920×1080 (tela de computador).
 
-Convenção do desenho é a MESMA da visão web (`web/src/app/desenho/duplo.ts`):
-θ1 e θ2 são ABSOLUTOS a partir do eixo vertical, a haste 2 nasce na junta da
+Dois layouts: "estudo" (3 modelos em linha: LQR · PD_EVOLUTIVO · REDE_NEURAL) e
+"classicos" (grade 2×2 da família P·PI·PD·PID) — mais as curvas θ1(t) com a
+régua de queda. Convenção do desenho é a MESMA da visão web
+(`web/src/app/desenho/duplo.ts`): θ1 e θ2 ABSOLUTOS, haste 2 nasce na junta da
 haste 1. O backend Agg é ativado por `MPLBACKEND` no `gerar.py`.
 """
 
@@ -12,13 +14,19 @@ COMPRIMENTO = 0.42
 MEIA_LARGURA_CARRINHO = 0.09
 ALTURA_CARRINHO = 0.10
 REGUA = 1.0
-FIGSIZE = (10.8, 19.2)
+FIGSIZE = (19.2, 10.8)
 DPI = 100
+DT_VIDEO = 0.02
 FUNDOS = "#0f1220"
 TINTA = "#e8eaf6"
-DT_VIDEO = 0.02
-TITULO = "PID no PÊNDULO DUPLO"
-SUBTITULO = "mesma física · mesmo chute · 4 cérebros"
+TITULO = "Pêndulo DUPLO: LQR (Riccati) · PD evolutivo (GA) · rede neural"
+SUBTITULO = "mesma física · mesmo chute · comparação honesta no cenário real"
+POSICOES = {
+    "estudo": [(0.02, 0.40), (0.345, 0.40), (0.67, 0.40)],
+    "classicos": [(0.05, 0.555), (0.515, 0.555), (0.05, 0.255), (0.515, 0.255)],
+}
+TAMANHO_PAINEL = {"estudo": (0.31, 0.34), "classicos": (0.43, 0.26)}
+EIXO_CURVAS = {"estudo": [0.05, 0.05, 0.90, 0.28], "classicos": [0.06, 0.055, 0.88, 0.16]}
 
 
 def _pontos_hastes(estado):
@@ -33,7 +41,7 @@ def _desenhar_hastes(ax, estado, cor):
     j0, j1, j2 = _pontos_hastes(estado)
     ax.plot([j0[0], j1[0]], [j0[1], j1[1]], lw=4, color=cor, solid_capstyle="round")
     ax.plot([j1[0], j2[0]], [j1[1], j2[1]], lw=3, color=cor, alpha=0.85)
-    ax.scatter([j0[0], j1[0], j2[0]], [j0[1], j1[1], j2[1]], s=[90, 50, 50], color=TINTA, zorder=5)
+    ax.scatter([j0[0], j1[0], j2[0]], [j0[1], j1[1], j2[1]], s=[110, 60, 60], color=TINTA, zorder=5)
     carrinho = plt.Rectangle(
         (j0[0] - MEIA_LARGURA_CARRINHO, -ALTURA_CARRINHO),
         2 * MEIA_LARGURA_CARRINHO,
@@ -54,10 +62,10 @@ def _desenhar_painel(ax, painel):
         borda.set_color(painel["cor"])
         borda.set_linewidth(2.5)
     _desenhar_hastes(ax, painel["estado"], painel["cor"])
-    ax.set_title(painel["nome"], fontsize=30, color=painel["cor"], fontweight="bold", pad=8)
-    ax.text(0.0, -0.19, painel["legenda"], fontsize=11, color="#9aa3c7", ha="center")
+    ax.set_title(painel["nome"], fontsize=24, color=painel["cor"], fontweight="bold", pad=6)
+    ax.text(0.0, -0.19, painel["legenda"], fontsize=12, color="#9aa3c7", ha="center")
     if painel["caiu"]:
-        ax.text(0.0, 0.45, "CAIU", fontsize=44, color="#ff5252", ha="center", fontweight="bold", alpha=0.9)
+        ax.text(0.0, 0.45, "CAIU", fontsize=40, color="#ff5252", ha="center", fontweight="bold", alpha=0.9)
 
 
 def _regua_e_impulso(ax, t_sim, t_impulso):
@@ -65,7 +73,7 @@ def _regua_e_impulso(ax, t_sim, t_impulso):
     ax.axhline(-REGUA, ls="--", lw=1, color="#5a6290")
     if t_impulso is not None and t_sim >= t_impulso:
         ax.axvline(t_impulso, lw=2, color="#ffd54f")
-        ax.text(t_impulso + 0.15, 0.9, "IMPULSO", fontsize=13, color="#ffd54f")
+        ax.text(t_impulso + 0.15, 0.85, "IMPULSO 2 m/s", fontsize=15, color="#ffd54f")
 
 
 def _desenhar_curvas(ax, paineis, t_sim, t_impulso):
@@ -73,39 +81,39 @@ def _desenhar_curvas(ax, paineis, t_sim, t_impulso):
     for painel in paineis:
         th1 = painel["trajetoria_theta1"]
         cortado = th1[: max(1, int(round(t_sim / DT_VIDEO)))]
-        ax.plot(np.arange(len(cortado)) * DT_VIDEO, cortado, lw=2.5, color=painel["cor"])
+        ax.plot(np.arange(len(cortado)) * DT_VIDEO, cortado, lw=2.8, color=painel["cor"])
     _regua_e_impulso(ax, t_sim, t_impulso)
-    ax.set_xlim(0.0, 40.0)
+    ax.set_xlim(0.0, 80.0)
     ax.set_ylim(-1.25, 1.25)
     ax.set_xticks([])
     ax.set_yticks([-1.0, 0.0, 1.0])
     ax.tick_params(colors="#9aa3c7", labelsize=12)
-    ax.set_title("θ1 (rad) — régua de queda ±1", fontsize=16, color=TINTA, pad=6)
+    ax.set_title("θ1 (rad) por política — régua de queda ±1", fontsize=17, color=TINTA, pad=6)
     for borda in ax.spines.values():
         borda.set_color("#3a4270")
 
 
 def _chrome(fig, cena, t_sim, total):
     fig.patch.set_facecolor(FUNDOS)
-    fig.text(0.5, 0.965, TITULO, fontsize=34, color=TINTA, ha="center", fontweight="bold")
-    fig.text(0.5, 0.938, SUBTITULO, fontsize=16, color="#9aa3c7", ha="center")
-    fig.text(0.5, 0.045, cena["legenda"], fontsize=17, color="#c3cae6", ha="center")
-    cheio = int(38 * min(1.0, t_sim / max(total, 1e-9)))
-    fig.text(0.5, 0.022, "█" * cheio + "░" * (38 - cheio), fontsize=13, color="#5a6290", ha="center")
+    fig.text(0.5, 0.955, TITULO, fontsize=30, color=TINTA, ha="center", fontweight="bold")
+    fig.text(0.5, 0.912, SUBTITULO, fontsize=15, color="#9aa3c7", ha="center")
+    fig.text(0.5, 0.032, cena["legenda"], fontsize=16, color="#c3cae6", ha="center")
+    cheio = int(64 * min(1.0, t_sim / max(total, 1e-9)))
+    fig.text(0.5, 0.012, "█" * cheio + "░" * (64 - cheio), fontsize=11, color="#5a6290", ha="center")
 
 
 def frame(caminho, paineis, cena, contexto):
-    """Salva um frame: um painel por controlador + curvas θ1 + chrome do vídeo.
+    """Salva um frame no layout da cena ("estudo" 3 painéis | "classicos" 2×2).
 
     `contexto` = {t_sim, total, t_impulso}."""
     fig = plt.figure(figsize=FIGSIZE, dpi=DPI)
     _chrome(fig, cena, contexto["t_sim"], contexto["total"])
-    posicoes = [(0.05, 0.665), (0.53, 0.665), (0.05, 0.385), (0.53, 0.385)]
+    posicoes = POSICOES[cena["layout"]]
+    largura, altura = TAMANHO_PAINEL[cena["layout"]]
     for painel, pos in zip(paineis, posicoes):
-        ax = fig.add_axes([pos[0], pos[1], 0.42, 0.21])
+        ax = fig.add_axes([pos[0], pos[1], largura, altura])
         _desenhar_painel(ax, painel)
-    ax_curvas = fig.add_axes([0.07, 0.08, 0.86, 0.24])
+    ax_curvas = fig.add_axes(EIXO_CURVAS[cena["layout"]])
     _desenhar_curvas(ax_curvas, paineis, contexto["t_sim"], contexto["t_impulso"])
     fig.savefig(caminho, facecolor=FUNDOS)
     plt.close(fig)
-

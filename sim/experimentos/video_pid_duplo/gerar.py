@@ -1,13 +1,13 @@
-"""Gera o vídeo de divulgação (vertical 1080×1920, voice-over pt-BR).
+"""Gera o vídeo horizontal 1920×1080 (voice-over pt-BR) — versão para computador.
 
-Pipeline: simula P·PI·PD·PID no duplo (física real do estudo, mesmo impulso para
+Pipeline: simula TODAS as políticas do vídeo ao mesmo tempo (4 clássicos P·PI·PD·PID
++ LQR · PD_EVOLUTIVO · REDE_NEURAL do estudo — mesma física, mesmo impulso para
 todos) → voz neural por cena (`edge-tts`, sem credencial) → um PNG por frame
 (matplotlib, backend Agg via MPLBACKEND) → segmentos + concat via ffmpeg.
 
 Uso (fora do venv do projeto — precisa de matplotlib/edge-tts, ver roteiro do vídeo):
-  python -m experimentos.video_pid_duplo.gerar --saida /tmp/video_pid
-Flags: --sem-voz (teste rápido de render), --fps 25.
-O impulso do mouse entra no início da ÚLTIMA cena (o "chutão" do roteiro).
+  cd sim && MPLBACKEND=Agg python -m experimentos.video_pid_duplo.gerar --saida /tmp/video_pid
+Flags: --sem-voz (teste rápido de render). O impulso entra no início da ÚLTIMA cena.
 """
 
 import argparse
@@ -23,20 +23,29 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import numpy as np
 
+from controle.lqr_duplo import LqrDuploPolicy
 from experimentos.video_pid_duplo import politicas, render, roteiro
 from fisica.duplo import DT, passo_rk4
+from treino.evolucao_duplo import PD_EVOLUIDO_DUPLO
+from treino.evolucao_rede_duplo import politica_publicada
 
 VOZ = "pt-BR-AntonioNeural"
+VOZ_RATE = "+22%"
 FPS = 25
-GAP_CENA = 0.7
+GAP_CENA = 0.5
 IMPULSO = 2.0
-PALETA = ["#e74c3c", "#e67e22", "#3498db", "#2ecc71"]
-NOMES = ["P", "PI", "PD", "PID"]
+MARGEM_IMPULSO_S = 0.5
+PALETA = roteiro.CORES
+CLASSICOS = ["P", "PI", "PD", "PID"]
+ESTUDO = ["LQR · Riccati", "PD_EVOLUTIVO · GA", "REDE_NEURAL · MLP"]
 LEGENDAS = {
     "P": "proporcional — sem freio",
     "PI": "proporcional + integral",
     "PD": "proporcional + derivativo",
     "PID": "completo: P + I + D",
+    "LQR · Riccati": "transformadas: álgebra de matrizes",
+    "PD_EVOLUTIVO · GA": "evolutivo: algoritmo genético",
+    "REDE_NEURAL · MLP": "rede neural: 257 pesos contínuos",
 }
 
 
@@ -44,6 +53,17 @@ def _rodar(comando):
     resultado = subprocess.run(comando, capture_output=True, text=True)
     if resultado.returncode != 0:
         raise RuntimeError(f"comando falhou: {' '.join(comando)}\n{resultado.stderr[-500:]}")
+
+
+def _politicas_do_video():
+    """Os 7 controladores, na ordem: clássicos primeiro, depois os do estudo."""
+    classicos = politicas.quarteto()
+    estudo = [
+        LqrDuploPolicy(),
+        LqrDuploPolicy(ganhos_k=np.array(PD_EVOLUIDO_DUPLO)),
+        politica_publicada(),
+    ]
+    return CLASSICOS + ESTUDO, classicos + estudo
 
 
 def gerar_voz(indice, texto, pasta):
@@ -55,6 +75,8 @@ def gerar_voz(indice, texto, pasta):
             "edge_tts",
             "--voice",
             VOZ,
+            "--rate",
+            VOZ_RATE,
             "--text",
             texto,
             "--write-media",
@@ -83,12 +105,11 @@ def duracoes_cenas(pasta, sem_voz):
     return duracoes
 
 
-def simular(total):
-    """Roda os 4 controladores no duplo; devolve (estados, θ1 por política, passo do impulso)."""
-    controladores = politicas.quarteto()
+def simular(nomes, controladores, total, t_impulso):
+    """Roda TODAS as políticas em paralelo; devolve (estados, θ1 por política)."""
     estados = [np.array([0.0, 0.0, 0.12, -0.04, -0.08, 0.0]) for _ in controladores]
     passos_total = int(total / DT) + 1
-    passo_impulso = int(passos_total * 0.82)
+    passo_impulso = int(t_impulso / DT)
     trilhas_estado = [[] for _ in controladores]
     trilhas_theta1 = [[] for _ in controladores]
     for passo in range(passos_total):
@@ -100,38 +121,41 @@ def simular(total):
             estados[indice] = passo_rk4(estados[indice], forca, DT)
             trilhas_estado[indice].append(estados[indice].copy())
             trilhas_theta1[indice].append(float(estados[indice][2]))
-    return trilhas_estado, trilhas_theta1, passo_impulso
+    trilhas = dict(zip(nomes, zip(trilhas_estado, trilhas_theta1)))
+    return trilhas, passo_impulso
 
 
-def montar_paineis(trilhas_estado, trilhas_theta1, passos_frame):
-    """Snapshot dos 4 painéis no passo dado (estado, cor, legenda, caiu, curva θ1)."""
+def montar_paineis(cena, trilhas, passos_frame):
+    """Snapshot dos painéis DA CENA no passo dado (estado, cor, legenda, caiu, θ1)."""
     paineis = []
-    for indice, nome in enumerate(NOMES):
-        passo = min(passos_frame, len(trilhas_estado[indice]) - 1)
-        estado = trilhas_estado[indice][passo]
+    for nome in cena["politicas"]:
+        trilha_estado, trilha_theta1 = trilhas[nome]
+        passo = min(passos_frame, len(trilha_estado) - 1)
+        estado = trilha_estado[passo]
         paineis.append(
             {
                 "nome": nome,
-                "cor": PALETA[indice],
+                "cor": PALETA[nome],
                 "legenda": LEGENDAS[nome],
                 "estado": estado,
                 "caiu": abs(float(estado[2])) > 1.0 or abs(float(estado[4])) > 1.0,
-                "trajetoria_theta1": np.array(trilhas_theta1[indice]),
+                "trajetoria_theta1": np.array(trilha_theta1),
             }
         )
     return paineis
 
 
-def renderizar(pasta, duracoes, trilhas_estado, trilhas_theta1, passo_impulso):
-    """Um PNG por frame (numeração global); cada cena consome a sua duração."""
+def renderizar(pasta, duracoes, trilhas, passo_impulso):
+    """Um PNG por frame (numeração global); cada cena mostra as suas políticas."""
     inicio_cena = 0.0
     numero_frame = 0
     for indice, duracao in enumerate(duracoes):
+        cena = roteiro.CENAS[indice]
         for _ in range(int(round(duracao * FPS))):
             t_sim = inicio_cena + numero_frame / FPS
-            paineis = montar_paineis(trilhas_estado, trilhas_theta1, int(t_sim / DT))
+            paineis = montar_paineis(cena, trilhas, int(t_sim / DT))
             contexto = {"t_sim": t_sim, "total": sum(duracoes), "t_impulso": passo_impulso * DT}
-            render.frame(pasta / f"frame_{numero_frame:05d}.png", paineis, roteiro.CENAS[indice], contexto)
+            render.frame(pasta / f"frame_{numero_frame:05d}.png", paineis, cena, contexto)
             numero_frame += 1
         inicio_cena += duracao
     return numero_frame
@@ -193,13 +217,15 @@ def main():
     pasta.mkdir(parents=True, exist_ok=True)
     duracoes = duracoes_cenas(pasta, argumentos.sem_voz)
     total = sum(duracoes)
-    print(f"cenas: {[round(d, 2) for d in duracoes]} | total {total:.1f}s")
-    trilhas_estado, trilhas_theta1, passo_impulso = simular(total)
-    total_frames = renderizar(pasta, duracoes, trilhas_estado, trilhas_theta1, passo_impulso)
+    t_impulso = total - duracoes[-1] + MARGEM_IMPULSO_S
+    print(f"cenas: {[round(d, 2) for d in duracoes]} | total {total:.1f}s | impulso em {t_impulso:.1f}s")
+    nomes, controladores = _politicas_do_video()
+    trilhas, passo_impulso = simular(nomes, controladores, total, t_impulso)
+    total_frames = renderizar(pasta, duracoes, trilhas, passo_impulso)
     print(f"frames: {total_frames}")
     if not argumentos.sem_voz:
         final = montar_video(pasta, duracoes)
-        meta = {"duracoes": duracoes, "fps": FPS, "impulso_s": passo_impulso * DT}
+        meta = {"duracoes": duracoes, "fps": FPS, "impulso_s": passo_impulso * DT, "politicas": nomes}
         (pasta / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
         print("vídeo:", final)
     print("ok")

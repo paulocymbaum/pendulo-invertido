@@ -1,58 +1,79 @@
-"""Roteiro do vídeo (pt-BR): cada cena tem o texto do voice-over e a cor do painel.
+"""Roteiro do vídeo (pt-BR, formato horizontal 16:9): cenas com layout e políticas.
 
-As durações NÃO são fixas aqui — saem da duração real do áudio gerado por cena
-(`gerar.py`), para o vídeo casar com a narração. O texto é o que a física REAL da
-simulação mostra (P e PI caem; PD segura; PID zera o erro final).
+Cada cena diz: `layout` ("estudo" = 3 modelos do estudo em linha; "classicos" =
+grade 2×2 da família P·PI·PD·PID) e `politicas` (quais painéis aparecem). As
+durações NÃO são fixas — saem da duração real do áudio por cena (`gerar.py`).
+O texto é o que a física REAL da simulação mostra (P e PI caem; PD e PID seguem;
+LQR/PD_EVOLUTIVO/REDE_NEURAL aguentam o chute do usuário).
 """
 
 CORES = {
     "P": "#e74c3c",
     "PI": "#e67e22",
-    "PD": "#3498db",
-    "PID": "#2ecc71",
+    "PD": "#3b82f6",
+    "PID": "#8b5cf6",
+    "LQR · Riccati": "#38bdf8",
+    "PD_EVOLUTIVO · GA": "#f59e0b",
+    "REDE_NEURAL · MLP": "#2ecc71",
 }
 
 CENAS = [
     {
+        "layout": "estudo",
+        "politicas": ["LQR · Riccati", "PD_EVOLUTIVO · GA", "REDE_NEURAL · MLP"],
         "voz": (
-            "Um pêndulo duplo. Quatro controladores clássicos rodando ao mesmo tempo. "
-            "E um chutão no meio da corrida. Quem sobrevive?"
+            "Este é o pêndulo duplo: duas hastes invertidas acopladas — o benchmark que "
+            "quebra controladores. Três abordagens de engenharia e ciência de dados, na mesma física."
         ),
-        "legenda": "P · PI · PD · PID no pêndulo duplo",
+        "legenda": "Pêndulo duplo · mesmo chute para todos",
     },
     {
+        "layout": "classicos",
+        "politicas": ["P", "PI", "PD", "PID"],
         "voz": (
-            "O P é só proporcional: empurra na força do erro agora. Sem freio, "
-            "a haste oscila cada vez mais... e o P perde o pêndulo."
+            "Antes, o clássico em trinta segundos. P reage ao erro agora: sem freio, cai. "
+            "PI soma o erro acumulado: chega atrasado, cai. PD antecipa pela velocidade do "
+            "erro: freia e segura. PID junta os três: presente, passado e futuro."
         ),
-        "legenda": "P — reage ao erro agora, sem freio",
+        "legenda": "Sem o termo derivativo, o duplo cai — régua de queda ±1 rad",
     },
     {
+        "layout": "estudo",
+        "politicas": ["LQR · Riccati", "PD_EVOLUTIVO · GA", "REDE_NEURAL · MLP"],
         "voz": (
-            "O PI soma o erro acumulado no tempo. Ótimo para zerar o erro final, "
-            "mas o integrador atrasa a resposta: no duplo, também cai."
+            "Agora, o desafio real. Primeiro, o modelo com transformadas: o LQR lineariza "
+            "a física e resolve a equação de Riccati — álgebra de matrizes que minimiza erro "
+            "e energia de uma vez. Sem treino: a resposta é analítica."
         ),
-        "legenda": "PI — com memória do erro",
+        "legenda": "LQR — equação de Riccati: solução analítica, zero treino",
     },
     {
+        "layout": "estudo",
+        "politicas": ["LQR · Riccati", "PD_EVOLUTIVO · GA", "REDE_NEURAL · MLP"],
         "voz": (
-            "O PD antecipa: olha a velocidade do erro e freia na hora certa. "
-            "Esse amortecedor é o que faltava — o duplo fica em pé."
+            "Segundo, o modelo evolutivo: nada de fórmula fechada. Um algoritmo genético "
+            "evolui populações de ganhos por gerações — busca estocástica de ciência de "
+            "dados, com elitismo e penalidade para genes colados nos limites."
         ),
-        "legenda": "PD — antecipa pela velocidade do erro",
+        "legenda": "PD_EVOLUTIVO — algoritmo genético na régua honesta",
     },
     {
+        "layout": "estudo",
+        "politicas": ["LQR · Riccati", "PD_EVOLUTIVO · GA", "REDE_NEURAL · MLP"],
         "voz": (
-            "O PID junta os três: presente, passado e futuro. O erro final vai a "
-            "praticamente zero. É o controlador mais usado da indústria."
+            "Terceiro, a rede neural: MLP de força contínua com 257 pesos, evoluída na mesma "
+            "régua. Onde o linear para, a rede aprende as correções não-lineares — custo 2.25 contra 22."
         ),
-        "legenda": "PID — presente + passado + futuro",
+        "legenda": "REDE_NEURAL — 257 pesos, força contínua",
     },
     {
+        "layout": "estudo",
+        "politicas": ["LQR · Riccati", "PD_EVOLUTIVO · GA", "REDE_NEURAL · MLP"],
         "voz": (
-            "E o chutão no meio? O PID reergue o duplo e segura o carrinho. "
-            "Na parte dois: LQR e rede neural no mesmo desafio. Segue o canal!"
+            "Chute de dois metros por segundo no meio da corrida: os três reerguem o duplo. "
+            "Curva em pé é controle de verdade. Física, treinos e gates no repositório. Segue a parte dois!"
         ),
-        "legenda": "Chute no meio da corrida — quem reergue?",
+        "legenda": "⚡ impulso 2 m/s — recuperação ao vivo",
     },
 ]
+
