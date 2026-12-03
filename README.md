@@ -23,10 +23,11 @@ frontend que anima os pêndulos lado a lado para comparação visual imediata.
 4. [Aprendizado de Máquina (ML)](#aprendizado-de-máquina-ml)
 5. [Engenharia de Dados](#engenharia-de-dados)
 6. [Métricas e critérios do estudo](#métricas-e-critérios-do-estudo)
-7. [Resultados atuais](#resultados-atuais)
-8. [Mapa do repositório](#mapa-do-repositório)
-9. [Qualidade e gates](#qualidade-e-gates)
-10. [Próximos passos](#próximos-passos)
+7. [Conceitos técnicos em destaque](#conceitos-técnicos-em-destaque)
+8. [Resultados atuais](#resultados-atuais)
+9. [Mapa do repositório](#mapa-do-repositório)
+10. [Qualidade e gates](#qualidade-e-gates)
+11. [Próximos passos](#próximos-passos)
 
 ## Estado atual do estudo
 
@@ -327,6 +328,53 @@ O **custo do episódio** (menor é melhor) agrega quatro termos:
 
 Critérios de aceitação usados nos testes: no comparativo gravado, `|θ| < 0.05 rad` em 5 s; na visão
 ao vivo, recuperação de impulso de 1.5 m/s com `|θ| < 0.15 rad` e carrinho contido.
+
+## Conceitos técnicos em destaque
+
+Leitura de **data science**: os conceitos que este projeto demonstra na prática, cada um ancorado
+na implementação que o comprova. Funciona como índice de estudo — o fio condutor do repositório é
+**conceito → código → teste → número canônico**: nenhum conceito fica só na teoria, cada um tem
+implementação, guard-rail em teste e resultado publicado na régua do estudo.
+
+### Desenho do experimento e dados
+
+| Conceito | Onde está | O que o projeto demonstra |
+|---|---|---|
+| Experimento controlado | `ESTADO0` e `rodar_episodio` (`experimentos/comparativo.py`) | mesma planta, mesma condição inicial, mesmo horizonte e mesmas métricas para toda política — a comparação isola o efeito do controlador, não o do ambiente |
+| Interface única de política | `ControlPolicy` (`controle/politicas.py`) | todo competidor — do PID manual à MLP — implementa `acao(estado) → força`; trocar o modelo não muda uma linha de física nem de métrica (padrão de benchmark de ML) |
+| Baseline de ablação | `SemControlePolicy` | o grupo "sem tratamento": sem ele, não há referência do que cada política de fato evita |
+| Proveniência no dado | `meta {seed, dt, integrador, versão}` do contrato | cada artefato carrega a receita de reprodução de si mesmo; JSON Schema fechado (`additionalProperties: false`) com evolução aditiva versionada |
+| Número canônico como regressão | `MELHOR_EVOLUIDO` e guard-rails em testes | resultado publicado sem teste de re-execução apodrece: mudar física ou fitness sem re-treinar quebra o teste |
+
+### Treino: aprendizado por reforço e otimização evolutiva
+
+| Conceito | Onde está | O que o projeto demonstra |
+|---|---|---|
+| Experience replay (DQN) | `treinar_replay` (`treino/dqn_base.py`) | buffer FIFO que quebra a correlação temporal do episódio e reaproveita transições em batches |
+| Rede-alvo + Double-DQN | `treinar_replay` | alvo estável para o bootstrap de Bellman; a rede **online escolhe** a ação e a **alvo avalia** — a correção da superestimação de Q que tirava a oscilação da política gulosa |
+| ε-greedy com decaimento | `iteracao_dqn` (1.0 → 0.05 nos primeiros 60% dos episódios) | agenda exploração → exploitação explícita e determinística pela seed |
+| Backprop derivado à mão | `gradiente_q` (`controle/rede.py`) | gradiente do MSE em NumPy puro, sem autograd — transparência total da matemática do treino |
+| Normalização de observação | `ESCALAS_1_EIXO` / `ESCALAS_DUPLO` | cada grandeza na sua escala típica (rad, m/s…) — condicionamento do SGD por componente |
+| Recompensa densa com shaping | `(1 − cos θ)/2` + esforço + velocidade + bônus de permanência (`treino/reforco.py`) | sinal denso onde o sucesso esparso não ensina; o bônus ensina a chegar **e** permanecer na upright |
+| Curriculum learning | `estado0_fn` (θ inicial: 0.2 rad → π/2 nos primeiros 70% dos episódios) | dificuldade progressiva: aprender direto de π/2 divergiu (REINFORCE explodiu, DQN ingênuo oscilou ~2000) |
+| GA clássico completo | `evoluir` (`treino/genetico.py`) | torneio de 3, cruzamento uniforme, mutação gaussiana σ ∝ faixa do gene, elitismo monótono (o melhor custo nunca piora entre gerações) |
+| Fitness multi-episódio | `treino/evolucao.py` (estática + impulso) | otimizar a média de uma distribuição de condições iniciais = robustez, não memorização de um cenário |
+| Limites honestos de busca | `LIMITES_DUPLO` + `test_pd_evoluido_nao_satura_nos_limites` | gene colado na borda da caixa de busca = ótimo real fora dela; recalibragem usando o ganho do LQR como régua (patologia clássica de otimização com restrição de caixa) |
+| ES(1+λ) para alta dimensão | `evoluir_es` (σ decai 8×: `σ·2^(−3g/G)`) | em 257 pesos, o cruzamento uniforme destrói estrutura aprendida; a estratégia de evolução refina por passos gaussianos que encolhem ao longo do treino |
+| Warm start por codificação de função | PD embutido nos pesos (`treino/evolucao_rede_duplo.py`) | no regime linear da tanh, `w1[i,j]·w2[j]` em 32 unidades reproduz `u = −K·s` — inicialização que codifica um controlador conhecido; o ES aprende só as correções não-lineares (inicialização ≠ especialista em runtime) |
+| Ação discreta vs. contínua | 9 degraus (`ACOES_DISCRETAS`) → `f_max·tanh(·)` | a resolução da ação como limitação estrutural do DQN (degrau de 2,5 N já é um chute no controle fino) e a correção pela saída contínua |
+
+### Avaliação, física e honestidade científica
+
+| Conceito | Onde está | O que o projeto demonstra |
+|---|---|---|
+| Seleção robusta de checkpoint | `custo_medio_cenarios` (média em 5 cenários θ ± perturbação) | validar sobre uma **distribuição** de estados, não sobre o ponto exato de treino — checkpoint "robusto por construção", contra overfitting ao cenário único |
+| Early stopping com critério de negócio | `_convergiu` (paciência + estabilidade em TODOS os cenários de avaliação) | o orçamento (700 episódios) é teto, não meta: o treino termina quando o melhor estagna **e** a política publicada cumpre o critério físico do estudo |
+| Custo multi-termo do episódio | `custo_episodio` (`treino/dqn_base.py`) | erro final (peso alto) + erro médio + esforço do atuador + deslocamento + penalidade de queda (+50): desempenho × energia × segurança num escalar único |
+| Integrador determinístico | Runge-Kutta 4 (`fisica/dinamica.py`) | reprodutibilidade bit a bit começa no integrador, não no export |
+| Invariante físico como oráculo de teste | `test_energia_conservada_sem_forca` | a conservação de energia mecânica valida a EOM inteira (M, Coriolis, gravidade) sem precisar de referência externa |
+| Linearização numérica consistente | jacobiano da própria EOM (`controle/lqr_duplo.py`) | o LQR lineariza a física não-linear de verdade, na upright — sem modelo linear "paralelo" que dessincroniza da planta |
+| Honestidade de resultado | `xfail strict` (`testes/test_reforco_duplo.py`), `parou_por_estabilidade: false` no checkpoint | limitação conhecida fica registrada em teste; achado ≠ produto; conclusão que não infla a rede ("nos regimes que os clássicos resolvem, o PID/LQR continuam melhores") |
 
 ## Resultados atuais
 
