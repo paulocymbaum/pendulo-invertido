@@ -240,6 +240,11 @@ continua sendo uma rede neural):
   (prova via HTTP real no servidor: termina θ = 0.000, carrinho parado) — guardado por gates
   (`testes/test_evolucao_rede_duplo.py`: estabilização, impulsos na partida E no meio, genes
   com margem, custo canônico batendo a régua, reprodução bit a bit do treino curto).
+- **Visual** — diagrama da MLP publicada com os pesos reais:
+  [docs/imagens/rede_neural_duplo.png](docs/imagens/rede_neural_duplo.png).
+- **Vídeo de divulgação** (P·PI·PD·PID + os 3 modelos do estudo, voice-over pt-BR,
+  1920×1080): doc e instruções de regeneração em
+  [docs/divulgacao/video-pid-duplo.md](docs/divulgacao/video-pid-duplo.md).
 
 ### O que NÃO é ML aqui (para não inflar o estudo)
 
