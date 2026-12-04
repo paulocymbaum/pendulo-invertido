@@ -71,9 +71,20 @@ CENAS = [
         "politicas": ["LQR · Riccati", "PD_EVOLUTIVO · GA", "REDE_NEURAL · MLP"],
         "voz": (
             "Chute de dois metros por segundo no meio da corrida: os três reerguem o duplo. "
-            "Curva em pé é controle de verdade. Física, treinos e gates no repositório. Segue a parte dois!"
+            "Curva em pé é controle de verdade. Física, treinos e gates no repositório."
         ),
         "legenda": "⚡ impulso 2 m/s — recuperação ao vivo",
+    },
+    {
+        "layout": "resumo",
+        "politicas": ["LQR · Riccati", "PD_EVOLUTIVO · GA", "REDE_NEURAL · MLP"],
+        "voz": (
+            "E os números do treino? Na régua honesta, com o chute no meio da corrida: "
+            "o PD evolutivo fez 22.09. A rede neural partiu dele, embutido nos pesos, em "
+            "22.06 — e o ES fechou em 2.25: quase dez vezes menos esforço que a própria "
+            "semente, quase alcançando o LQR analítico. Segue a parte dois!"
+        ),
+        "legenda": "Régua honesta · menor é melhor · chute de 2 m/s no meio da corrida",
     },
 ]
 

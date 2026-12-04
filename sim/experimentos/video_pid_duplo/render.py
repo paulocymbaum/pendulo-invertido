@@ -27,6 +27,13 @@ POSICOES = {
 }
 TAMANHO_PAINEL = {"estudo": (0.31, 0.34), "classicos": (0.43, 0.26)}
 EIXO_CURVAS = {"estudo": [0.05, 0.05, 0.90, 0.28], "classicos": [0.06, 0.055, 0.88, 0.16]}
+# Cena "resumo": zoom da curva θ1(t) no chute/recuperação e a tabela surge ao lado.
+ZOOM_SEGUNDOS = 2.0
+TABELA_EM_SEGUNDOS = 2.2
+TABELA_FADE = 0.6
+RECT_CURVA_RESUMO = [0.05, 0.14, 0.50, 0.70]
+RECT_TABELA_RESUMO = [0.60, 0.14, 0.36, 0.70]
+JANELA_ZOOM = (2.0, 6.0)  # segundos antes/depois do último impulso no zoom final
 
 
 def _pontos_hastes(estado):
@@ -99,14 +106,19 @@ def _regua_e_impulso(ax, t_sim, impulsos):
             ax.text(t_impulso + 0.15, 0.85, "IMPULSO", fontsize=14, color="#ffd54f")
 
 
-def _desenhar_curvas(ax, paineis, t_sim, t_impulso):
+def _tracar_curvas(ax, paineis, t_sim):
+    """Curvas θ1(t) cortadas no instante atual (consumida pelos 2 layouts de curva)."""
     ax.set_facecolor("#171b2e")
     for painel in paineis:
         th1 = painel["trajetoria_theta1"]
         cortado = th1[: max(1, int(round(t_sim / DT_VIDEO)))]
         ax.plot(np.arange(len(cortado)) * DT_VIDEO, cortado, lw=2.8, color=painel["cor"])
+
+
+def _desenhar_curvas(ax, paineis, t_sim, t_impulso, total=80.0):
+    _tracar_curvas(ax, paineis, t_sim)
     _regua_e_impulso(ax, t_sim, t_impulso)
-    ax.set_xlim(0.0, 80.0)
+    ax.set_xlim(0.0, max(80.0, float(total)))
     ax.set_ylim(-1.25, 1.25)
     ax.set_xticks([])
     ax.set_yticks([-1.0, 0.0, 1.0])
@@ -114,6 +126,82 @@ def _desenhar_curvas(ax, paineis, t_sim, t_impulso):
     ax.set_title("θ1 (rad) por política — régua de queda ±1", fontsize=17, color=TINTA, pad=6)
     for borda in ax.spines.values():
         borda.set_color("#3a4270")
+
+
+def _suavizar(p):
+    """Smoothstep: easing do zoom (0→1) sem solavanco no primeiro/último frame."""
+    p = min(1.0, max(0.0, p))
+    return p * p * (3.0 - 2.0 * p)
+
+
+def _cabecalho_tabela(ax, alpha):
+    """Título e linha de colunas da tabela de resultados."""
+    ax.text(0.5, 0.97, "Resultados na régua honesta", fontsize=21, color=TINTA, ha="center", weight="bold", alpha=alpha)
+    ax.text(0.02, 0.88, "modelo", fontsize=13, color="#9aa3c7", alpha=alpha)
+    ax.text(0.98, 0.88, "custo", fontsize=13, color="#9aa3c7", ha="right", alpha=alpha)
+    ax.plot([0.02, 0.98], [0.85, 0.85], lw=1.5, color="#3a4270", alpha=alpha)
+
+
+def _linha_tabela(ax, linha, y, alpha):
+    """Uma linha da tabela: modelo (na cor), treino e custo alinhado à direita."""
+    peso = "bold" if linha.get("destaque") else "normal"
+    ax.text(0.02, y, linha["nome"], fontsize=15, color=linha["cor"], weight=peso, alpha=alpha)
+    ax.text(0.34, y, linha["treino"], fontsize=11, color="#9aa3c7", alpha=alpha)
+    ax.text(0.98, y, linha["custo"], fontsize=17, color=linha["cor"], ha="right", weight=peso, alpha=alpha)
+
+
+def _desenhar_tabela(ax, tabela, alpha):
+    """Tabela de custos da régua honesta (linhas calculadas ao vivo pelo gerar.py)."""
+    ax.set_facecolor("#171b2e")
+    ax.set_xlim(0.0, 1.0)
+    ax.set_ylim(0.0, 1.0)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for borda in ax.spines.values():
+        borda.set_color("#3a4270")
+    _cabecalho_tabela(ax, alpha)
+    linhas = tabela["linhas"]
+    for i, linha in enumerate(linhas):
+        y = 0.74 - (0.74 - 0.18) * i / max(1, len(linhas) - 1)
+        _linha_tabela(ax, linha, y, alpha)
+    if tabela.get("rodape"):
+        ax.text(0.5, 0.04, tabela["rodape"], fontsize=12, color="#c3cae6", ha="center", alpha=alpha)
+
+
+def _janela_zoom(contexto, suave):
+    """xlim interpolando da visão cheia para a janela do último impulso."""
+    total = contexto["total"]
+    impulsos = contexto["t_impulso"]
+    t_imp = impulsos[-1] if impulsos else total
+    x0 = max(0.0, t_imp - JANELA_ZOOM[0])
+    x1 = min(total, t_imp + JANELA_ZOOM[1])
+    return 0.0 + x0 * suave, total + (x1 - total) * suave
+
+
+def _eixo_zoom_curva(fig, paineis, contexto, suave):
+    """Eixo da curva θ1(t) com retângulo e limites interpolados pelo zoom."""
+    rect = [a + (b - a) * suave for a, b in zip(EIXO_CURVAS["estudo"], RECT_CURVA_RESUMO)]
+    ax = fig.add_axes(rect)
+    _tracar_curvas(ax, paineis, contexto["t_sim"])
+    ax.set_xlim(*_janela_zoom(contexto, suave))
+    ax.set_ylim(-1.25, 1.25)
+    ax.set_xticks([])
+    ax.set_yticks([-1.0, 0.0, 1.0])
+    ax.tick_params(colors="#9aa3c7", labelsize=12)
+    ax.set_title("θ1 (rad) — zoom no chute e na recuperação", fontsize=17, color=TINTA, pad=6)
+    for borda in ax.spines.values():
+        borda.set_color("#3a4270")
+    return ax
+
+
+def _desenhar_resumo(fig, paineis, contexto):
+    """Cena final: a curva θ1(t) dá zoom no chute/recuperação e a tabela surge ao lado."""
+    suave = _suavizar(contexto["t_cena"] / ZOOM_SEGUNDOS)
+    _eixo_zoom_curva(fig, paineis, contexto, suave)
+    alpha = min(1.0, max(0.0, (contexto["t_cena"] - TABELA_EM_SEGUNDOS) / TABELA_FADE))
+    if alpha > 0.0:
+        ax_tabela = fig.add_axes(RECT_TABELA_RESUMO)
+        _desenhar_tabela(ax_tabela, contexto["tabela"], alpha)
 
 
 def _chrome(fig, cena, t_sim, total):
@@ -131,6 +219,11 @@ def frame(caminho, paineis, cena, contexto):
     `contexto` = {t_sim, total, t_impulso}."""
     fig = plt.figure(figsize=FIGSIZE, dpi=DPI)
     _chrome(fig, cena, contexto["t_sim"], contexto["total"])
+    if cena["layout"] == "resumo":
+        _desenhar_resumo(fig, paineis, contexto)
+        fig.savefig(caminho, facecolor=FUNDOS)
+        plt.close(fig)
+        return
     posicoes = POSICOES[cena["layout"]]
     largura, altura = TAMANHO_PAINEL[cena["layout"]]
     for painel, pos in zip(paineis, posicoes):

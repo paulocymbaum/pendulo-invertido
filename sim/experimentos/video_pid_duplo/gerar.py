@@ -27,8 +27,12 @@ import numpy as np
 from controle.lqr_duplo import LqrDuploPolicy
 from experimentos.video_pid_duplo import politicas, render, roteiro
 from fisica.duplo import DT, passo_rk4
-from treino.evolucao_duplo import PD_EVOLUIDO_DUPLO
-from treino.evolucao_rede_duplo import politica_publicada
+from treino.evolucao_duplo import PD_EVOLUIDO_DUPLO, avaliar_politica_duplo
+from treino.evolucao_rede_duplo import (
+    CUSTO_MELHOR_REDE_DUPLO,
+    CUSTO_SEMENTE_REDE_DUPLO,
+    politica_publicada,
+)
 
 VOZ = "pt-BR-AntonioNeural"
 VOZ_RATE = "+22%"
@@ -66,6 +70,46 @@ def _politicas_do_video():
         politica_publicada(),
     ]
     return CLASSICOS + ESTUDO, classicos + estudo
+
+
+def _tabela_resumo():
+    """Linhas da tabela final — custos AO VIVO na régua honesta (determinísticos).
+
+    LQR e PD saem da MESMA `avaliar_politica_duplo` do estudo; a REDE_NEURAL usa
+    as constantes canônicas com guard-rail de teste (semente → ES em 2 estágios)."""
+    linhas = [
+        {
+            "nome": "LQR · Riccati",
+            "cor": PALETA["LQR · Riccati"],
+            "treino": "sem treino — analítico",
+            "custo": avaliar_politica_duplo(LqrDuploPolicy()),
+            "destaque": False,
+        },
+        {
+            "nome": "PD_EVOLUTIVO · GA",
+            "cor": PALETA["PD_EVOLUTIVO · GA"],
+            "treino": "GA · 35 gerações",
+            "custo": avaliar_politica_duplo(LqrDuploPolicy(ganhos_k=np.array(PD_EVOLUIDO_DUPLO))),
+            "destaque": False,
+        },
+        {
+            "nome": "REDE_NEURAL · semente",
+            "cor": PALETA["REDE_NEURAL · MLP"],
+            "treino": "PD embutido nos pesos",
+            "custo": CUSTO_SEMENTE_REDE_DUPLO,
+            "destaque": False,
+        },
+        {
+            "nome": "REDE_NEURAL · MLP",
+            "cor": PALETA["REDE_NEURAL · MLP"],
+            "treino": "ES (1+λ) · 2 estágios · 80 ger.",
+            "custo": CUSTO_MELHOR_REDE_DUPLO,
+            "destaque": True,
+        },
+    ]
+    razao = CUSTO_SEMENTE_REDE_DUPLO / CUSTO_MELHOR_REDE_DUPLO
+    rodape = f"menor é melhor · a rede cai {razao:.1f}× abaixo da própria semente"
+    return {"linhas": sorted(linhas, key=lambda linha: linha["custo"]), "rodape": rodape}
 
 
 def gerar_voz(indice, texto, pasta):
@@ -151,9 +195,10 @@ def montar_paineis(cena, trilhas, passos_frame):
     return paineis
 
 
-def renderizar(pasta, duracoes, trilhas, passos_impulso):
+def renderizar(pasta, duracoes, trilhas, passos_impulso, tabela):
     """Um PNG por frame (numeração global); cada cena mostra as suas políticas."""
     impulsos_s = [passo * DT for passo in passos_impulso]
+    total = sum(duracoes)
     inicio_cena = 0.0
     numero_frame = 0
     for indice, duracao in enumerate(duracoes):
@@ -163,7 +208,13 @@ def renderizar(pasta, duracoes, trilhas, passos_impulso):
             # somá-lo aqui avançava t_sim ~2× a cada cena e congelava os painéis.
             t_sim = inicio_cena + local / FPS
             paineis = montar_paineis(cena, trilhas, int(t_sim / DT))
-            contexto = {"t_sim": t_sim, "total": sum(duracoes), "t_impulso": impulsos_s}
+            contexto = {
+                "t_sim": t_sim,
+                "t_cena": t_sim - inicio_cena,
+                "total": total,
+                "t_impulso": impulsos_s,
+                "tabela": tabela,
+            }
             render.frame(pasta / f"frame_{numero_frame:05d}.png", paineis, cena, contexto)
             numero_frame += 1
         inicio_cena += duracao
@@ -217,6 +268,25 @@ def montar_video(pasta, duracoes):
     return final
 
 
+def _mostrar_tabela(tabela):
+    """Imprime os custos da régua honesta que a tabela final vai exibir."""
+    print("tabela final:", {linha["nome"]: round(linha["custo"], 2) for linha in tabela["linhas"]})
+
+
+def _montar_final(pasta, duracoes, passos_impulso, tabela, nomes):
+    """Segmentos por cena + concat + meta.json (com os custos da tabela)."""
+    final = montar_video(pasta, duracoes)
+    meta = {
+        "duracoes": duracoes,
+        "fps": FPS,
+        "impulso_s": [p * DT for p in passos_impulso],
+        "politicas": nomes,
+        "tabela": {linha["nome"]: round(linha["custo"], 3) for linha in tabela["linhas"]},
+    }
+    (pasta / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    return final
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--saida", default="/tmp/video_pid")
@@ -230,12 +300,12 @@ def main():
     print(f"cenas: {[round(d, 2) for d in duracoes]} | total {total:.1f}s | impulsos em {[round(t, 1) for t in impulsos_s]}s")
     nomes, controladores = _politicas_do_video()
     trilhas, passos_impulso = simular(nomes, controladores, total, impulsos_s)
-    total_frames = renderizar(pasta, duracoes, trilhas, passos_impulso)
+    tabela = _tabela_resumo()
+    _mostrar_tabela(tabela)
+    total_frames = renderizar(pasta, duracoes, trilhas, passos_impulso, tabela)
     print(f"frames: {total_frames}")
     if not argumentos.sem_voz:
-        final = montar_video(pasta, duracoes)
-        meta = {"duracoes": duracoes, "fps": FPS, "impulso_s": [p * DT for p in passos_impulso], "politicas": nomes}
-        (pasta / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+        final = _montar_final(pasta, duracoes, passos_impulso, tabela, nomes)
         print("vídeo:", final)
     print("ok")
 

@@ -21,6 +21,12 @@ publicadas) — nada é animado à mão.
    [docs/imagens/rede_neural_duplo.png](../imagens/rede_neural_duplo.png).
 6. **Chute de 2 m/s** — DUAS perturbações no meio da corrida (frações 48% e 82%);
    curvas θ1(t) com régua de queda ±1 e marcas amarelas nos impulsos.
+7. **Resumo (tabela final)** — a curva θ1(t) dá ZOOM no chute e na recuperação e,
+   ao lado, surge a tabela de custos na régua honesta, ordenada: LQR analítico
+   (1.93), REDE_NEURAL final (2.25, em destaque), REDE_NEURAL semente (22.06) e
+   PD evolutivo (22.09). Os custos de LQR/PD são calculados AO VIVO pelo gerador
+   (`avaliar_politica_duplo`, determinístico); os da rede vêm das constantes
+   canônicas com guard-rail de teste — a tabela não envelhece em silêncio.
 
 ## Como regenerar
 
