@@ -158,8 +158,10 @@ def renderizar(pasta, duracoes, trilhas, passos_impulso):
     numero_frame = 0
     for indice, duracao in enumerate(duracoes):
         cena = roteiro.CENAS[indice]
-        for _ in range(int(round(duracao * FPS))):
-            t_sim = inicio_cena + numero_frame / FPS
+        for local in range(int(round(duracao * FPS))):
+            # relógio LOCAL da cena: `numero_frame` é global (nomeia o PNG);
+            # somá-lo aqui avançava t_sim ~2× a cada cena e congelava os painéis.
+            t_sim = inicio_cena + local / FPS
             paineis = montar_paineis(cena, trilhas, int(t_sim / DT))
             contexto = {"t_sim": t_sim, "total": sum(duracoes), "t_impulso": impulsos_s}
             render.frame(pasta / f"frame_{numero_frame:05d}.png", paineis, cena, contexto)
