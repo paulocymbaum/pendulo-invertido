@@ -42,8 +42,11 @@ IMPULSO = 2.0
 PALETA = roteiro.CORES
 CLASSICOS = ["P", "PI", "PD", "PID"]
 ESTUDO = ["LQR · Riccati", "PD_EVOLUTIVO · GA", "REDE_NEURAL · MLP"]
-# Dois chutes do usuário (frações do vídeo): animam as cenas do estudo inteiras.
-FRACOES_IMPULSO = (0.48, 0.82)
+# Dois chutes do usuário: âncoras por CENA (não frações globais — o roteiro de 7
+# cenas mudou a duração total e as frações antigas (0.48, 0.82) jogavam o chute 1
+# na cena do GA e o chute 2 DENTRO da cena resumo, onde não há painéis). Alvo:
+# chute 1 no meio da cena LQR (~34 s) e chute 2 no começo da cena chute (~68.8 s).
+FRACOES_IMPULSO = (0.345, 0.698)
 LEGENDAS = {
     "P": "proporcional — sem freio",
     "PI": "proporcional + integral",
